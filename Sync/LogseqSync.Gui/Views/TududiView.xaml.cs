@@ -173,7 +173,7 @@ public partial class TududiView : UserControl
         if (_loadedUrl is not null && _webView?.CoreWebView2 is { } core)
         {
             _dirty = false;
-            Navigate(core, _loadedUrl);
+            Reload(core);
             return;
         }
         await OnActivatedAsync();
