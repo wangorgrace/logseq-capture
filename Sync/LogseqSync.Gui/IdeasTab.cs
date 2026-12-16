@@ -373,10 +373,10 @@ public sealed class IdeasTab : UserControl
         }
     }
 
-    private void RemoveSelectedIdea()
+    private void RemoveIdea(IdeaBlock idea)
     {
-        var index = _ideasList.SelectedIndex;
-        if (index < 0 || index >= _ideas.Count)
+        var index = _ideas.IndexOf(idea);
+        if (index < 0)
             return;
 
         _ideas.RemoveAt(index);
@@ -414,7 +414,7 @@ public sealed class IdeasTab : UserControl
             var created = await svc.PromoteAsync(
                 idea.BlockUuid,
                 new PromoteRequest(_taskTitle.Text, project?.Name, due, priority, _taskNote.Text));
-            RemoveSelectedIdea();
+            RemoveIdea(idea);
             _statusLabel.Text = $"已创建任务：{created.Name}";
         }
         catch (Exception ex)
@@ -446,7 +446,7 @@ public sealed class IdeasTab : UserControl
         {
             var svc = _serviceFactory();
             await svc.CommentAsync(idea.BlockUuid, task.Uid, _commentBody.Text);
-            RemoveSelectedIdea();
+            RemoveIdea(idea);
             _statusLabel.Text = "已添加评论";
         }
         catch (Exception ex)
@@ -475,7 +475,7 @@ public sealed class IdeasTab : UserControl
             var project = _noteProject.SelectedItem as TududiProject;
             var created = await svc.CreateNoteAsync(
                 idea.BlockUuid, _noteTitle.Text, _noteContent.Text, project?.Name);
-            RemoveSelectedIdea();
+            RemoveIdea(idea);
             _statusLabel.Text = $"已创建笔记：{created.Title}";
         }
         catch (Exception ex)
