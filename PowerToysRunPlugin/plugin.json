@@ -1,0 +1,14 @@
+{
+  "ID": "7f4c2a51-9b3e-4d2a-8c61-3a5e1b0f9d42",
+  "ActionKeyword": "cap",
+  "Name": "Logseq Capture",
+  "Description": "Save a thought to your Logseq journal",
+  "Author": "LogseqPluginDev",
+  "Version": "1.0.0",
+  "Language": "csharp",
+  "Website": "",
+  "ExecuteFileName": "LogseqCapture.RunPlugin.dll",
+  "IcoPathDark": "Images\\icon.png",
+  "IcoPathLight": "Images\\icon.png",
+  "DynamicLoading": false
+}
