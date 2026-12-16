@@ -1,0 +1,129 @@
+# Logseq × tududi 同步设计
+
+日期：2026-12-16
+
+## 意图与为什么
+
+- Logseq 是知识记录和想法入口：现有 Logseq Capture 插件/托盘程序把随手想法记进当天 journal。
+- tududi 是项目管理和任务执行地：已部署在本机 `http://localhost:3002`，提供带个人 API token 的 REST API，AI 侧也有它的 MCP。
+- 想形成的闭环：
+  1. **捕捉**：用现有工具把想法写进 Logseq 当天 journal。
+  2. **整理**：隔一段时间过一遍近期 ideas，挑出能行动的，转成 tududi 任务。
+  3. **执行**：任务只在 tududi 里推进（状态、笔记、评论都在 tududi）。Logseq 原想法块保留，并标记它关联的 tududi 任务。
+  4. **回流**：任务完成后，由用户或 AI 写总结，写回 Logseq 原想法块下面，沉淀为知识。
+- 同步不是两边全量镜像，而是围绕任务生命周期、由人和 AI 显式触发的流转。执行期间以 tududi 为主：Logseq 不反向改任务状态，tududi 也不改回想法原文。
+- 两种操作方式都要：
+  - 在 AI 会话里完成同步操作（AI 借助已有 Logseq/tududi MCP 阅读和判断，借助本文定义的命令行完成写入）。
+  - 一个独立的 GUI 程序，手动完成同样的操作。
+
+## 已选方案
+
+在三个方案中选了**方案一：一个共享 C# 核心，两个入口**。
+
+- **方案一（选中）**：在现有 .NET 仓库里新建同步核心库，负责所有确定性操作（读 Logseq 块、建 tududi 任务、回写链接、查询已完成待回写任务、写总结、防重复）。上面套两个入口：CLI 给 AI 调用；WinForms 独立 GUI 程序给人用。
+- 方案二（未选）：AI 直接走现成 MCP，GUI 另写轻量脚本。启动最快，但两套实现、两套约定容易分叉（比如 AI 写的标记 GUI 不认）。
+- 方案三（未选）：本地 Web 服务做中枢，网页做 GUI、HTTP 给 AI。界面好写，但多一个常驻服务和端口，对单人本地工具偏重。
+- 另外考虑过后台自动轮询双向同步：与“隔段时间手动整理、tududi 为主”的流程不匹配，冲突处理复杂，不做。
+
+## 目标
+
+1. **整理想法并建任务**：列出近期 Logseq journal 里尚未处理的想法块；用户（GUI）或 AI 在确认后把选中的想法创建为 tududi 任务；Logseq 原块留下标记，避免重复创建。
+2. **查看待回写任务并写回总结**：找出已关联、在 tududi 中状态为 `completed`、但尚未回写总结的任务；把用户或 AI 写的总结写到 Logseq 原想法块下面。
+3. **AI 可用**：CLI 子命令覆盖上述操作，输出 JSON；仓库内提供给 AI 的工作流说明，规定 AI 必须通过 CLI 做所有写入，不能用 MCP 直接改任务/块，否则标记和映射会丢。
+4. **人可手动操作**：独立 GUI 提供两个列表页（整理 ideas、待回写总结）和连接设置。
+5. **安全幂等**：同一想法块不能重复变成任务；同一任务的总结不能重复写入；不删除任何 Logseq 块或 tududi 任务；连接失败或步骤失败时明确报错，不静默继续。
+
+## 非目标与反目标
+
+- 不做双向镜像：不把 Logseq 对想法块的后续编辑同步回 tududi，不把 tududi 任务标题/状态同步回 Logseq（除本文定义的链接标记和总结）。
+- 不把 tududi 里非 Logseq 来源的任务导入 Logseq。
+- 不修改或删除想法块的原文；总结只作为它的子块追加。
+- 不删除 tududi 任务，不删除 Logseq 块。
+- GUI 不内置大模型调用、不自动生成总结；总结由用户填写/粘贴，或由 AI 在会话里写好再通过 GUI 粘贴或 CLI 写入。
+- 不做后台常驻轮询/自动同步；所有操作由人/AI 显式触发。
+- 不直接读写 tududi 数据库，不直接解析 Logseq 磁盘文件；全部通过两边 HTTP API。
+- 只支持单用户、单本机配置、单个 Logseq graph；不支持多用户/远程共享/手机端。
+- v1 不做标签、子任务、循环任务、评论同步；任务创建只映射标题、备注、可选项目、可选截止日期、可选优先级。需要更多属性时到 tududi 里手动加。
+
+## 环境与约束
+
+- 现有仓库是 C# .NET 10 Windows 项目（`LogseqCapture.csproj`，WinForms，`net10.0-windows`）；PowerToys 插件单独构建。新代码用同样的 C#/.NET 10 和 WinForms。
+- tududi：本机 HTTP 服务，地址可配置（默认 `http://localhost:3002`），API 在 `/api` 下，使用个人 API token 的 `Authorization: Bearer <token>`。任务字段包括 `name`、`note`（Markdown）、`status`（`pending`/`completed`/`archived`）、`priority`（`low`/`medium`/`high`）、`due_date`、`project_id`、`tags`；创建任务 `POST /api/task`，列表 `GET /api/tasks`，单个 `GET /api/task/{id}`（接受 id 或 uid），项目列表 `GET /api/projects`。任务有稳定 `uid` 和整数 `id`。
+- Logseq：桌面 file graph，已启用 HTTP API server（`LOGSEQ_API_URL` 当前为 `http://127.0.0.1:12315`，带 token）。Logseq 必须正在运行；API 可读写块、属性、journal 页面。现有 Capture 插件直接写 journal 文件产生的顶层 bullet 就是这里要整理的“想法”。
+- 单用户本机 Windows。token 只存在当前用户目录的配置文件里，不写进代码、不打印到输出/日志。
+
+## 架构与组件
+
+- `LogseqSync.Core`（类库）：配置读写、状态映射、tududi REST 客户端、Logseq HTTP API 客户端、核心操作（列 ideas、建任务、列待回写、写回总结）。GUI 和 CLI 都只调用它，业务规则只在这里实现。
+- `logseq-sync`（控制台 exe）：AI 通过 Bash 调用。每个子命令成功时向 stdout 输出 JSON，失败时向 stderr 输出可读错误并以非零状态退出。不提供交互式提示。
+- `LogseqSync.exe`（WinForms 独立 GUI）：直接调用 Core。不放进现有托盘程序，也不修改现有 Capture 程序。
+- 构建者决定具体项目目录/解决方案布局和打包细节；三个项目需要能用 `dotnet build` 一次构建。
+
+### 配置与本地状态
+
+- 配置文件 `%APPDATA%\LogseqSync\config.json`，字段：`tududiUrl`（默认 `http://localhost:3002`）、`tududiApiToken`、`logseqApiUrl`（默认 `http://127.0.0.1:12315`）、`logseqApiToken`。缺失或 token 为空时操作报明确错误。GUI 的设置区域编辑保存；CLI 读同一份文件。
+- 映射状态 `%APPDATA%\LogseqSync\state.json`：只保存已创建任务的映射，至少包含 `taskUid`、`taskId`、`blockUuid`、`journalDate`、`createdAt`。写入采用临时文件替换的原子写，避免 GUI/CLI 交错写坏文件。
+- **已回写状态以 Logseq 块属性为准**（`tududi-summary:: YYYY-MM-DD`），不放在 state 里：这样即使 state 过期，也不会把同一任务的总结写两遍。
+
+### 数据规则与标记约定
+
+- **想法候选块**：指定日期范围内 journal 页面上的**顶层块**，且没有 `tududi-id` 属性。用 Logseq API 取 journal 页面和其顶层子块，不解析 markdown 文件；空文本块忽略。只取顶层是为了排除后来写回的总结子块和用户手写的嵌套笔记。
+- **已建任务标记**：创建任务成功后，在原想法块上设置属性 `tududi-id:: <taskUid>`。已有该属性的块不再出现在候选列表，`promote` 对它会拒绝并返回已存在的任务信息。
+- **任务内容**：
+  - `name` = 用户在 GUI 编辑后的标题，或 CLI `--title`；未提供时默认取想法块文本（Trim，换行折叠为空格）。
+  - `note` 第一行是来源链接，便于在 tududi 里回到 Logseq，也让 AI 知道上下文：包含 journal 日期和 `logseq://graph/<URL 编码的 graph 名>?block-id=<blockUuid>` 的 Markdown 链接（graph 名从 Logseq API 取）。有用户备注时，空一行后追加备注。
+  - `project_id`、`due_date`、`priority` 仅在用户/AI 提供时传；项目按名称在 `/api/projects` 中解析，找不到则报错不创建。日期 `YYYY-MM-DD`。
+- **回写完成判定**：state 中有映射、对应 tududi 任务当前状态为 `completed`、且 Logseq 原想法块（按 `blockUuid` 读取）没有 `tududi-summary` 属性。`archived` 不当作完成；`pending` 不列出。原块已被删除时：不崩溃，跳过该条并报告（GUI 显示提示，CLI 在结果里注明跳过原因）。
+- **总结写入**：作为原想法块的嵌套子块追加，不改原块文本；先写带日期的概括/标题块（如 `完成总结（YYYY-MM-DD）`），多段内容放在其下，保证长总结在 Logseq 里可读。正文按 Markdown 写入。空总结（Trim 后为空）拒绝写入。写入成功后设置原块属性 `tududi-summary:: <当天日期>`。
+- **失败与重试**：只有 tududi 创建成功且 Logseq 属性写成功，才记入 state；如果任务已创建但写 `tududi-id` 或 state 失败，命令明确报告“任务已创建”的任务 uid/id/标题和失败原因，不自动重试（避免重复建任务），由用户决定在 tududi 处理或手动修复。写回时若插入总结成功但设置 `tududi-summary` 失败，同样明确报告，不自动重试。
+
+### CLI 契约（供 AI 使用）
+
+所有子命令从同一配置文件读连接信息；成功后 stdout 为单个 JSON 对象。
+
+- `logseq-sync list-ideas [--since YYYY-MM-DD] [--until YYYY-MM-DD]`
+  - 默认范围：最近 14 天（含今天），`--until` 默认今天。
+  - 输出：`{"ideas":[{"blockUuid":"...","journalDate":"YYYY-MM-DD","text":"..."}]}`。
+- `logseq-sync promote <blockUuid> [--title TEXT] [--project NAME] [--due YYYY-MM-DD] [--priority low|medium|high] [--note TEXT]`
+  - 输出：`{"task":{"uid":"...","id":123,"name":"..."},"blockUuid":"..."}`。
+- `logseq-sync list-completed`
+  - 输出：`{"tasks":[{"taskUid":"...","taskId":123,"name":"...","journalDate":"YYYY-MM-DD","blockUuid":"...","note":"...","project":"..."}]}`，其中 `note` 是 tududi 任务的备注（含来源行），`project` 可为空。跳过信息放在单独的 `skipped` 数组。
+- `logseq-sync write-back <taskUid> --summary-file <path>`
+  - 从 UTF-8 文件读取总结文本（避免 shell 引号和多行转义问题）；未关联、非 `completed`、已回写过、空总结、文件不存在都报错退出。
+  - 输出：`{"ok":true,"taskUid":"...","blockUuid":"..."}`。
+
+CLI 只做确定性操作，不调用任何 LLM，不自己挑选或撰写内容。
+
+### GUI 行为
+
+独立 WinForms 窗口，标题如“Logseq × tududi 同步”，包含两个主要视图和连接设置（可放设置页/对话框）：
+
+1. **整理想法**
+   - 日期范围选择，默认最近 14 天；加载候选想法块（显示 journal 日期和块文本）。
+   - 从列表选中一条后，在右侧表单编辑/填写：标题（预填块文本，必填）、项目（下拉自 tududi 项目列表，默认“无项目”）、截止日期（可选）、优先级（可选 low/medium/high，默认不设）、备注（可选多行）。点“创建任务”调用 `promote` 的同一核心操作。成功后从列表移除该想法并显示成功信息（任务名/ID）；失败弹出错误原因，保留输入。
+   - 提供刷新按钮或切换范围时重新加载。
+2. **写回总结**
+   - 加载 `list-completed` 得到的任务（显示任务名、来源 journal 日期），可刷新。
+   - 选中一个任务后展示其 tududi 备注内容（只读，供回忆记录），下面一个多行总结输入框和“写回 Logseq”按钮。成功后从列表移除并提示；失败提示原因并保留总结文本。
+   - 用户也可以把 AI 在对话里写好的总结粘贴到这里再写回。
+3. **连接设置**
+   - 四个配置字段（tududi 地址/token、Logseq API 地址/token）可编辑保存。操作时如配置缺失或连接失败给出明确错误。
+
+使用同一核心逻辑意味着 GUI 与 CLI 在标记格式、默认行为、错误处理和幂等检查上完全一致。
+
+### 给 AI 的工作流说明
+
+在仓库里提供一份 AI 可发现的操作说明（例如项目 skill：`.claude/skills/logseq-tududi-sync/SKILL.md`，或在已有约定位置），内容包括：
+
+- 整理想法：用 `logseq-sync list-ideas` 拿候选，或按用户指定的时间范围讨论；先向用户列出候选和拟建任务，确认哪些要建、放到哪个项目/截止日期/优先级，再逐条调用 `promote`。不得通过 tududi MCP 直接建这些任务，否则不会留下 Logseq 标记和映射。
+- 写回总结：用 `logseq-sync list-completed` 找待回写任务；可通过 tududi MCP 读任务详情/评论/记录来起草总结；把草稿给用户确认后写入临时 UTF-8 文件，调用 `logseq-sync write-back <taskUid> --summary-file <path>`。不得通过 Logseq MCP 直接写回总结块，否则完成标记会缺失。
+- 说明 CLI 可执行文件的路径、需要本机 tududi 和 Logseq 都在运行、失败时看 stderr 和退出码。
+
+## 留给构建者的细节
+
+- Logseq HTTP API 的具体调用方式（取当前 graph 名、按日期取 journal 顶层块、读写块属性、插入嵌套子块、处理多段 Markdown），以及和现有 `mcp-logseq` 使用方式的核对。
+- tududi REST 请求/响应的具体解析、项目名解析大小写规则、认证失败/网络超时的错误文案。
+- state.json 的具体结构版本与损坏时的处理（损坏时应明确报错而不是当空覆盖）。
+- GUI 布局与控件细节、加载时是否异步避免卡界面。
+- CLI 参数解析、stdout/stderr 格式的细节。
+- 测试策略：核心操作和幂等规则用可替换的假 HTTP 层测试；真实 Logseq/tududi 的端到端验证方式。
