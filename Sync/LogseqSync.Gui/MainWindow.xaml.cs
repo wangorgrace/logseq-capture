@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 
         IdeasView.Initialize(CreateService);
         CompletedView.Initialize(CreateService);
+        TududiView.Initialize(_configStore);
         SettingsView.Initialize(_configStore);
 
         // First run (or unreadable config): land on Settings instead of showing an auto-load error.
@@ -61,14 +62,20 @@ public partial class MainWindow : Window
             ShowView(key);
     }
 
+    internal void MarkTududiDirty() => TududiView.MarkDirty();
+
     private void ShowView(string key)
     {
-        if (IdeasView is null || CompletedView is null || SettingsView is null)
+        if (IdeasView is null || CompletedView is null || TududiView is null || SettingsView is null)
             return;
 
         IdeasView.Visibility = key == "ideas" ? Visibility.Visible : Visibility.Collapsed;
         CompletedView.Visibility = key == "completed" ? Visibility.Visible : Visibility.Collapsed;
+        TududiView.Visibility = key == "tududi" ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = key == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (key == "tududi")
+            _ = TududiView.OnActivatedAsync();
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) =>
