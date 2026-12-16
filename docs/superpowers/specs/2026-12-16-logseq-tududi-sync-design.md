@@ -29,9 +29,9 @@
 
 1. **整理想法并建任务**：列出近期 Logseq journal 里尚未处理的想法块；用户（GUI）或 AI 在确认后把选中的想法创建为 tududi 任务；Logseq 原块留下标记，避免重复创建。
 2. **查看待回写任务并写回总结**：找出已关联、在 tududi 中状态为 `completed`、但尚未回写总结的任务；把用户或 AI 写的总结写到 Logseq 原想法块下面。
-3. **AI 可用**：CLI 子命令覆盖上述操作，输出 JSON；仓库内提供给 AI 的工作流说明，规定 AI 必须通过 CLI 做所有写入，不能用 MCP 直接改任务/块，否则标记和映射会丢。
+3. **AI 可用**：CLI 子命令覆盖上述操作，输出 JSON；仓库内提供给 AI 的工作流说明，规定 AI 必须通过 CLI 做所有写入，不能用 MCP 直接改任务/块，否则不会留下 Logseq 标记和来源链接。
 4. **人可手动操作**：独立 GUI 提供两个列表页（整理 ideas、待回写总结）和连接设置。
-5. **安全幂等**：同一想法块不能重复变成任务；同一任务的总结不能重复写入；不删除任何 Logseq 块或 tududi 任务；连接失败或步骤失败时明确报错，不静默继续。
+5. **安全幂等**：同一想法块不能重复变成任务；同一任务的总结不能重复写入（含 GUI/CLI 并发操作和部分失败后的重试）；不删除任何 Logseq 块或 tududi 任务；连接失败或步骤失败时明确报错，不静默继续。
 
 ## 非目标与反目标
 
@@ -54,16 +54,16 @@
 
 ## 架构与组件
 
-- `LogseqSync.Core`（类库）：配置读写、状态映射、tududi REST 客户端、Logseq HTTP API 客户端、核心操作（列 ideas、建任务、列待回写、写回总结）。GUI 和 CLI 都只调用它，业务规则只在这里实现。
+- `LogseqSync.Core`（类库）：配置读写、tududi REST 客户端、Logseq HTTP API 客户端、核心操作（列 ideas、建任务、列待回写、写回总结）。GUI 和 CLI 都只调用它，业务规则只在这里实现。
 - `logseq-sync`（控制台 exe）：AI 通过 Bash 调用。每个子命令成功时向 stdout 输出 JSON，失败时向 stderr 输出可读错误并以非零状态退出。不提供交互式提示。
 - `LogseqSync.exe`（WinForms 独立 GUI）：直接调用 Core。不放进现有托盘程序，也不修改现有 Capture 程序。
 - 构建者决定具体项目目录/解决方案布局和打包细节；三个项目需要能用 `dotnet build` 一次构建。
 
-### 配置与本地状态
+### 配置与状态
 
-- 配置文件 `%APPDATA%\LogseqSync\config.json`，字段：`tududiUrl`（默认 `http://localhost:3002`）、`tududiApiToken`、`logseqApiUrl`（默认 `http://127.0.0.1:12315`）、`logseqApiToken`。缺失或 token 为空时操作报明确错误。GUI 的设置区域编辑保存；CLI 读同一份文件。
-- 映射状态 `%APPDATA%\LogseqSync\state.json`：只保存已创建任务的映射，至少包含 `taskUid`、`taskId`、`blockUuid`、`journalDate`、`createdAt`。写入采用临时文件替换的原子写，避免 GUI/CLI 交错写坏文件。
-- **已回写状态以 Logseq 块属性为准**（`tududi-summary:: YYYY-MM-DD`），不放在 state 里：这样即使 state 过期，也不会把同一任务的总结写两遍。
+- 唯一的本地配置文件是 `%APPDATA%\LogseqSync\config.json`，字段：`tududiUrl`（默认 `http://localhost:3002`）、`tududiApiToken`、`logseqApiUrl`（默认 `http://127.0.0.1:12315`）、`logseqApiToken`。缺失或 token 为空时操作报明确错误。GUI 的设置区域编辑保存；CLI 读同一份文件。不需要本地映射/状态文件。
+- **所有持久状态都在 Logseq 块属性和 tududi 任务里**：想法块上的 `tududi-id:: <taskUid>` 就是“这个想法已变成哪个任务”的唯一映射，`tududi-summary:: YYYY-MM-DD` 是“已回写过总结”的标记；tududi 任务备注里的来源行只是方便人跳回 Logseq。任务与块的对应关系始终可以通过查询带 `tududi-id` 属性的块得到，因此没有内部状态文件会丢失或损坏，用户也能在 Logseq 里直接看到和补写这两个属性。
+- **进程间串行化**：`promote` 和 `write-back` 这类写操作通过一个机器范围的互斥（named mutex，或等价的跨进程锁）串行执行，拿到锁之后再读取/检查标记，避免 GUI 和 CLI 同时操作导致重复建任务或重复写总结。锁被占用时可以短暂等待后报“另一个同步操作正在进行”；只读操作不拿锁。
 
 ### 数据规则与标记约定
 
@@ -73,9 +73,12 @@
   - `name` = 用户在 GUI 编辑后的标题，或 CLI `--title`；未提供时默认取想法块文本（Trim，换行折叠为空格）。
   - `note` 第一行是来源链接，便于在 tududi 里回到 Logseq，也让 AI 知道上下文：包含 journal 日期和 `logseq://graph/<URL 编码的 graph 名>?block-id=<blockUuid>` 的 Markdown 链接（graph 名从 Logseq API 取）。有用户备注时，空一行后追加备注。
   - `project_id`、`due_date`、`priority` 仅在用户/AI 提供时传；项目按名称在 `/api/projects` 中解析，找不到则报错不创建。日期 `YYYY-MM-DD`。
-- **回写完成判定**：state 中有映射、对应 tududi 任务当前状态为 `completed`、且 Logseq 原想法块（按 `blockUuid` 读取）没有 `tududi-summary` 属性。`archived` 不当作完成；`pending` 不列出。原块已被删除时：不崩溃，跳过该条并报告（GUI 显示提示，CLI 在结果里注明跳过原因）。
-- **总结写入**：作为原想法块的嵌套子块追加，不改原块文本；先写带日期的概括/标题块（如 `完成总结（YYYY-MM-DD）`），多段内容放在其下，保证长总结在 Logseq 里可读。正文按 Markdown 写入。空总结（Trim 后为空）拒绝写入。写入成功后设置原块属性 `tududi-summary:: <当天日期>`。
-- **失败与重试**：只有 tududi 创建成功且 Logseq 属性写成功，才记入 state；如果任务已创建但写 `tududi-id` 或 state 失败，命令明确报告“任务已创建”的任务 uid/id/标题和失败原因，不自动重试（避免重复建任务），由用户决定在 tududi 处理或手动修复。写回时若插入总结成功但设置 `tududi-summary` 失败，同样明确报告，不自动重试。
+- **待回写任务判定**：通过 Logseq API 查询 graph 中所有带 `tududi-id` 属性的块，按属性值得到关联的 tududi 任务 uid；对应任务当前状态为 `completed`、且该想法块没有 `tududi-summary` 属性的才列入待回写。`archived` 不当作完成；`pending` 不列出。tududi 里任务已不存在（被删）或同一个 taskUid 对应多个块时：不崩溃，跳过该条并报告（GUI 显示提示，CLI 在结果里注明跳过原因）。
+- **总结写入**：作为原想法块的嵌套子块追加，不改原块文本；第一行是固定格式的标题子块 `完成总结（YYYY-MM-DD）`，多段正文按 Markdown 放在其下，保证长总结在 Logseq 里可读。空总结（Trim 后为空）拒绝写入。写入成功后设置原块属性 `tududi-summary:: <当天日期>`。这个固定格式的标题子块同时是二级幂等标记：写回前除了看 `tududi-summary` 属性，也要检查原块下是否已有这种总结标题子块；已有就不插入。
+- **失败与重试**：
+  - 建任务时如果 tududi 已创建成功但写 `tududi-id` 属性失败：命令明确报告“任务已创建”的任务 uid/id/标题和失败原因，不自动重试（避免重复建任务）。恢复方式：用户/修复者在 Logseq 原想法块上手动添加属性 `tududi-id:: <taskUid>`（或删除 tududi 里的孤儿任务）；不需要改任何内部文件。
+  - 写回时若总结子块写入成功但设置 `tududi-summary` 失败：命令明确报告，不自动重试。之后再次尝试 `write-back` 会因发现原块下已有总结标题子块而拒绝重复写入，并提示用户确认内容后手动补上 `tududi-summary:: <日期>` 属性（或若内容不完整，先手动删掉该总结子块）。
+  - 判断“已回写”时，`tududi-summary` 属性存在或总结标题子块存在，任一成立即视为已写入。
 
 ### CLI 契约（供 AI 使用）
 
@@ -121,9 +124,9 @@ CLI 只做确定性操作，不调用任何 LLM，不自己挑选或撰写内容
 
 ## 留给构建者的细节
 
-- Logseq HTTP API 的具体调用方式（取当前 graph 名、按日期取 journal 顶层块、读写块属性、插入嵌套子块、处理多段 Markdown），以及和现有 `mcp-logseq` 使用方式的核对。
+- Logseq HTTP API 的具体调用方式（取当前 graph 名、按日期取 journal 顶层块、读写块属性、按 `tududi-id` 属性查询块、插入嵌套子块、处理多段 Markdown），以及和现有 `mcp-logseq` 使用方式的核对。
 - tududi REST 请求/响应的具体解析、项目名解析大小写规则、认证失败/网络超时的错误文案。
-- state.json 的具体结构版本与损坏时的处理（损坏时应明确报错而不是当空覆盖）。
+- 跨进程互斥的具体实现与等待时长。
 - GUI 布局与控件细节、加载时是否异步避免卡界面。
 - CLI 参数解析、stdout/stderr 格式的细节。
 - 测试策略：核心操作和幂等规则用可替换的假 HTTP 层测试；真实 Logseq/tududi 的端到端验证方式。
