@@ -22,26 +22,15 @@ public sealed class MainForm : Form
         ideasPage.Controls.Add(new IdeasTab(CreateService) { Dock = DockStyle.Fill });
         tabs.TabPages.Add(ideasPage);
 
-        tabs.TabPages.Add(CreatePlaceholderPage("写回总结", "正在加载…"));
+        var completedPage = new TabPage("写回总结");
+        completedPage.Controls.Add(new CompletedTab(CreateService) { Dock = DockStyle.Fill });
+        tabs.TabPages.Add(completedPage);
 
         var settingsPage = new TabPage("设置");
         settingsPage.Controls.Add(new SettingsTab(configStore) { Dock = DockStyle.Fill });
         tabs.TabPages.Add(settingsPage);
 
         Controls.Add(tabs);
-    }
-
-    private static TabPage CreatePlaceholderPage(string title, string text)
-    {
-        var page = new TabPage(title);
-        var label = new Label
-        {
-            Text = text,
-            AutoSize = true,
-            Location = new Point(12, 12),
-        };
-        page.Controls.Add(label);
-        return page;
     }
 
     internal LogseqSyncService CreateService()
