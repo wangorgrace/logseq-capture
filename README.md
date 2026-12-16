@@ -40,3 +40,31 @@ Then copy `PowerToysRunPlugin\out\*` into
 stop `PowerToys.PowerLauncher.exe` and start it again (or restart PowerToys).
 
 Notes: built against the .NET 9 assemblies and `Wox.Plugin.dll` of PowerToys 0.97 (`D:\Program Files\PowerToys` by default; pass a folder to `build.cmd` otherwise). `plugin.json`'s `ID` must match `Main.PluginID`.
+
+## Logseq × tududi 同步
+
+需要本机 Logseq（开启 HTTP API server）和 tududi 都在运行。
+
+构建 / 测试：
+
+```
+dotnet build -c Release Sync/LogseqSync.sln
+dotnet test Sync/LogseqSync.Tests/LogseqSync.Tests.csproj
+```
+
+GUI：运行 `Sync/LogseqSync.Gui/bin/Release/net10.0-windows/LogseqSync.exe`，在“设置”填 tududi 地址/token 和 Logseq HTTP API 地址/token（与 CLAUDE/Claude 里已有的 Logseq token 相同即可）。配置保存在 `%APPDATA%\LogseqSync\config.json`。
+
+CLI：`Sync/LogseqSync.Cli/bin/Release/net10.0/logseq-sync.exe`
+
+```
+logseq-sync.exe list-ideas [--since yyyy-MM-dd] [--until yyyy-MM-dd]
+logseq-sync.exe promote <blockUuid> [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT]
+logseq-sync.exe comment <blockUuid> --task <taskUid> [--text-file PATH]
+logseq-sync.exe note <blockUuid> [--title TEXT] [--content-file PATH] [--project NAME]
+logseq-sync.exe list-completed
+logseq-sync.exe write-back <taskUid> --summary-file PATH
+```
+
+Claude Code 的项目 skill 位于 `.claude/skills/logseq-tududi-sync/SKILL.md`。
+
+同步状态保存在 Logseq 块属性（`tududi-task`/`tududi-comment`/`tududi-note`/`tududi-summary`）和 tududi 任务备注的来源链接里。
