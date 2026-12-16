@@ -134,6 +134,36 @@ public sealed class LogseqSyncService
         return created;
     }
 
+    public async Task<CreatedNote> CreateNoteAsync(
+        string blockUuid, string? titleOverride = null, string? contentOverride = null,
+        string? projectName = null, CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        var block = await EnsureUnprocessedAsync(blockUuid, ct);
+
+        var title = NormalizeTitle(titleOverride ?? block.Text);
+        if (title.Length == 0)
+            throw new SyncException("标题不能为空");
+
+        var content = (contentOverride ?? block.Text).Trim();
+        if (content.Length == 0)
+            throw new SyncException("笔记内容不能为空");
+
+        var project = await ResolveProjectAsync(projectName, ct);
+
+        var created = await _tududi.CreateNoteAsync(new NewNote(title, content, project?.Uid), ct);
+        try
+        {
+            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Note, created.Uid, ct);
+        }
+        catch (Exception ex)
+        {
+            throw new SyncException($"笔记已创建（uid={created.Uid}，标题={created.Title}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+        }
+        return created;
+    }
+
     private async Task<LogseqBlock> EnsureUnprocessedAsync(string blockUuid, CancellationToken ct)
     {
         var block = await _logseq.GetBlockAsync(blockUuid, ct)
