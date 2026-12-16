@@ -17,7 +17,11 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
-        tabs.TabPages.Add(CreatePlaceholderPage("整理想法", "正在加载…"));
+
+        var ideasPage = new TabPage("整理想法");
+        ideasPage.Controls.Add(new IdeasTab(CreateService) { Dock = DockStyle.Fill });
+        tabs.TabPages.Add(ideasPage);
+
         tabs.TabPages.Add(CreatePlaceholderPage("写回总结", "正在加载…"));
 
         var settingsPage = new TabPage("设置");
