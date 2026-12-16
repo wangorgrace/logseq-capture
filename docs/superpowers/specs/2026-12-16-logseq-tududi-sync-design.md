@@ -67,7 +67,7 @@
 ### 配置与状态
 
 - 唯一的本地配置文件是 `%APPDATA%\LogseqSync\config.json`，字段：`tududiUrl`（默认 `http://localhost:3002`）、`tududiApiToken`、`logseqApiUrl`（默认 `http://127.0.0.1:12315`）、`logseqApiToken`。缺失或 token 为空时操作报明确错误。GUI 的设置区域编辑保存；CLI 读同一份文件。不需要本地映射/状态文件。
-- **所有持久状态都在 Logseq 块属性里**：想法块上三种目的地属性（`tududi-task:: <taskUid>` 表示已建任务、`tududi-comment:: <taskUid>` 表示已作为评论加到该任务、`tududi-note:: <noteUid>` 表示已建笔记）既是“已处理”标记也是来源映射；`tududi-summary:: YYYY-MM-DD` 是“已回写过总结”的标记。tududi 任务备注里的来源行只是方便人跳回 Logseq。任务与块的对应关系始终可以通过查询带 `tududi-task` 属性的块得到，因此没有内部状态文件会丢失或损坏，用户也能在 Logseq 里直接看到和补写这些属性。
+- **所有持久状态都在 Logseq 块属性里**：想法块上三种目的地属性（`tududi-task:: <taskUid>` 表示已建任务、`tududi-comment:: <taskUid>` 表示已作为评论加到该任务、`tududi-note:: <noteUid>` 表示已建笔记）既是“已处理”标记也是来源映射；`tududi-summary:: YYYY-MM-DD` 是“已回写过总结”的标记。tududi 任务备注第一行的来源链接（含 `block-id=<blockUuid>`）同时作为反向索引：待回写任务从 tududi 任务列表里带来源链接的任务出发，用其中 block-id 读取 Logseq 原块并校验块上的 `tududi-task` 属性。因此不需要内部状态文件，用户也能在 Logseq 里直接看到和补写块属性。
 - **进程间串行化**：`promote`、`comment`、`note` 和 `write-back` 这类写操作通过一个机器范围的互斥（named mutex，或等价的跨进程锁）串行执行，拿到锁之后再读取/检查标记，避免 GUI 和 CLI 同时操作导致重复流转或重复写总结。锁被占用时可以短暂等待后报“另一个同步操作正在进行”；只读操作不拿锁。
 
 ### 数据规则与标记约定
@@ -77,7 +77,7 @@
 - **任务（`tududi-task`）**：
   - 创建成功后设置属性 `tududi-task:: <taskUid>`。
   - `name` = 用户在 GUI 编辑后的标题，或 CLI `--title`；未提供时默认取想法块文本（Trim，换行折叠为空格）。
-  - `note` 第一行是来源链接，便于在 tududi 里回到 Logseq，也让 AI 知道上下文：包含 journal 日期和 `logseq://graph/<URL 编码的 graph 名>?block-id=<blockUuid>` 的 Markdown 链接（graph 名从 Logseq API 取）。有用户备注时，空一行后追加备注。
+  - `note` 第一行是来源链接，便于在 tududi 里回到 Logseq，也让 AI 知道上下文，同时供同步用其中的 `block-id` 找回原块：包含 journal 日期和 `logseq://graph/<URL 编码的 graph 名>?block-id=<blockUuid>` 的 Markdown 链接（graph 名从 Logseq API 取）。有用户备注时，空一行后追加备注。
   - `project_id`、`due_date`、`priority` 仅在用户/AI 提供时传；项目按名称在 `/api/projects` 中解析，找不到则报错不创建。日期 `YYYY-MM-DD`。
   - 只有任务参与后面的“完成后回写总结”流程。
 - **评论（`tududi-comment`）**：
@@ -87,7 +87,7 @@
 - **笔记（`tududi-note`）**：
   - 新建一个独立 tududi 笔记：`title` 必填（GUI 预填想法块文本供编辑，CLI `--title`，未提供时默认想法块文本）；`content` 默认取想法块文本，可编辑/覆盖；可选归属项目（按名称解析，规则同任务）。笔记不注入来源行。
   - 成功后设置属性 `tududi-note:: <noteUid>`。笔记不能隶属于任务（tududi 模型限制，不需要尝试），此流程也不参与“回写总结”。
-- **待回写任务判定**：通过 Logseq API 查询 graph 中所有带 `tududi-task` 属性的块，按属性值得到关联的 tududi 任务 uid；对应任务当前状态为 `completed`、且该想法块没有 `tududi-summary` 属性的才列入待回写。`archived` 不当作完成；`pending` 不列出。tududi 里任务已不存在（被删）或同一个 taskUid 对应多个块时：不崩溃，跳过该条并报告（GUI 显示提示，CLI 在结果里注明跳过原因）。
+- **待回写任务判定**：先取 tududi 任务列表，从中找备注来源链接里带 `block-id=<blockUuid>` 的任务（普通手动创建、没有来源链接的任务直接忽略）；对其中状态为 `completed` 的任务，读取该 Logseq 块，校验块上 `tududi-task` 属性值等于该任务 uid，且该块没有 `tududi-summary` 属性和总结标题子块，才列入待回写。`archived` 不当作完成；`pending` 不列出。若来源链接里的块在 Logseq 中不存在、或块上 `tududi-task` 属性缺失/不一致：不崩溃，跳过该条并报告（GUI 显示提示，CLI 在结果里注明跳过原因）。任务备注被手动删掉来源链接时，该任务不会被当作 Logseq 来源任务处理。
 - **总结写入**：作为原想法块的嵌套子块追加，不改原块文本；第一行是固定格式的标题子块 `完成总结（YYYY-MM-DD）`，多段正文按 Markdown 放在其下，保证长总结在 Logseq 里可读。空总结（Trim 后为空）拒绝写入。写入成功后设置原块属性 `tududi-summary:: <当天日期>`。这个固定格式的标题子块同时是二级幂等标记：写回前除了看 `tududi-summary` 属性，也要检查原块下是否已有这种总结标题子块；已有就不插入。
 - **失败与重试**：
   - 建任务/评论/笔记时如果 tududi 已创建成功但写对应的 Logseq 属性失败：命令明确报告“已创建”的对象（uid/id、标题、目标任务等）和失败原因，不自动重试。恢复方式：用户/修复者在 Logseq 原想法块上手动添加对应属性（`tududi-task:: <taskUid>`、`tududi-comment:: <taskUid>` 或 `tududi-note:: <noteUid>`），或删除 tududi 里刚创建的那个对象；不需要改任何内部文件。
@@ -148,7 +148,7 @@ CLI 只做确定性操作，不调用任何 LLM，不自己挑选或撰写内容
 
 ## 留给构建者的细节
 
-- Logseq HTTP API 的具体调用方式（取当前 graph 名、按日期取 journal 顶层块、读写块属性、按 `tududi-task` 属性查询块、插入嵌套子块、处理多段 Markdown），以及和现有 `mcp-logseq` 使用方式的核对。
+- Logseq HTTP API 的具体调用方式（取当前 graph 名、按日期取 journal 顶层块、读写块属性、按 UUID 读取块、插入嵌套子块、处理多段 Markdown），以及和现有 `mcp-logseq` 使用方式的核对。
 - tududi REST 请求/响应的具体解析（包括任务的评论创建与列表、笔记创建与列表的 REST 端点和返回字段，按本地 `/api-docs` 或仓库 swagger 核对）、项目名解析大小写规则、认证失败/网络超时的错误文案。
 - 跨进程互斥的具体实现与等待时长。
 - GUI 布局与控件细节、加载时是否异步避免卡界面。
