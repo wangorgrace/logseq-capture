@@ -1,0 +1,62 @@
+<UserControl x:Class="LogseqSync.Gui.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource CanvasBrush}"
+             Foreground="{StaticResource InkBrush}"
+             FontFamily="{StaticResource UiFont}">
+    <Grid Margin="28,22,28,26">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,18">
+            <StackPanel HorizontalAlignment="Left">
+                <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}"/>
+                <TextBlock Text="连接本机的 tududi 和 Logseq HTTP API" Style="{StaticResource PageSubtitleStyle}" Margin="0,4,0,0"/>
+            </StackPanel>
+            <Border Background="{StaticResource Surface1Brush}" BorderBrush="{StaticResource HairlineBrush}"
+                    BorderThickness="1" CornerRadius="999" Padding="10,4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock x:Name="StatusText" Text="未保存修改" Style="{StaticResource CaptionStyle}"/>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="1" Background="{StaticResource Surface1Brush}" BorderBrush="{StaticResource HairlineBrush}"
+                BorderThickness="1" CornerRadius="12" MaxWidth="720" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <StackPanel Margin="24,22,24,24">
+                <TextBlock Text="tududi" Style="{StaticResource EyebrowStyle}" Margin="0,0,0,12"/>
+                <StackPanel Margin="0,0,0,14">
+                    <TextBlock Text="地址" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6"/>
+                    <TextBox x:Name="TududiUrlBox" Style="{StaticResource InputTextBoxStyle}"/>
+                </StackPanel>
+                <StackPanel Margin="0,0,0,22">
+                    <TextBlock Text="API Token" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6"/>
+                    <PasswordBox x:Name="TududiTokenBox" Style="{StaticResource PasswordBoxStyle}"/>
+                    <TextBlock Text="在 tududi 的 Profile → API Keys 中生成或复制" Style="{StaticResource PageSubtitleStyle}" Margin="0,6,0,0"/>
+                </StackPanel>
+
+                <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,20"/>
+
+                <TextBlock Text="Logseq" Style="{StaticResource EyebrowStyle}" Margin="0,0,0,12"/>
+                <StackPanel Margin="0,0,0,14">
+                    <TextBlock Text="HTTP API 地址" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6"/>
+                    <TextBox x:Name="LogseqUrlBox" Style="{StaticResource InputTextBoxStyle}"/>
+                </StackPanel>
+                <StackPanel Margin="0,0,0,22">
+                    <TextBlock Text="API Token" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6"/>
+                    <PasswordBox x:Name="LogseqTokenBox" Style="{StaticResource PasswordBoxStyle}"/>
+                    <TextBlock Text="与现有 mcp-logseq 使用的 LOGSEQ_API_TOKEN 相同；Logseq 需开启 HTTP API server" Style="{StaticResource PageSubtitleStyle}" Margin="0,6,0,0"/>
+                </StackPanel>
+
+                <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,18"/>
+
+                <DockPanel>
+                    <TextBlock Text="配置保存在 %APPDATA%\LogseqSync\config.json" Style="{StaticResource PageSubtitleStyle}"
+                               VerticalAlignment="Center"/>
+                    <Button x:Name="SaveButton" Content="保存" Style="{StaticResource PrimaryButtonStyle}"
+                            DockPanel.Dock="Right" MinWidth="96" HorizontalAlignment="Right"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

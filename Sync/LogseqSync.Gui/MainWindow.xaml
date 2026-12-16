@@ -1,0 +1,75 @@
+<Window x:Class="LogseqSync.Gui.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:LogseqSync.Gui.Views"
+        Title="Logseq × tududi 同步"
+        Width="1120" Height="760" MinWidth="980" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        Background="{StaticResource CanvasBrush}"
+        Foreground="{StaticResource InkBrush}"
+        FontFamily="{StaticResource UiFont}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        StateChanged="Window_StateChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="56" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Border x:Name="RootBorder" Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="56"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Top navigation / title bar -->
+            <Border Grid.Row="0" Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+                <Grid Margin="20,0,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Border Width="26" Height="26" CornerRadius="7" Background="{StaticResource PrimaryBrush}">
+                            <TextBlock Text="↗" FontSize="14" FontWeight="Bold" Foreground="{StaticResource WhiteBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Logseq × tududi" Margin="10,0,0,0" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkBrush}" VerticalAlignment="Center"/>
+                        <Border Background="{StaticResource Surface2Brush}" CornerRadius="999" Padding="7,2" Margin="10,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="同步" FontSize="10" FontWeight="Medium" Foreground="{StaticResource InkSubtleBrush}"/>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <RadioButton x:Name="IdeasNav" Content="整理想法" GroupName="MainNav" Tag="ideas"
+                                     Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="CompletedNav" Content="写回总结" GroupName="MainNav" Tag="completed"
+                                     Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="SettingsNav" Content="设置" GroupName="MainNav" Tag="settings"
+                                     Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Margin="0,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="MinimizeButton" Style="{StaticResource WindowButtonStyle}" Content="&#xE921;"
+                                ToolTip="最小化" Click="MinimizeButton_Click"/>
+                        <Button x:Name="MaximizeButton" Style="{StaticResource WindowButtonStyle}" Content="&#xE922;"
+                                ToolTip="最大化" Click="MaximizeButton_Click"/>
+                        <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
+                                ToolTip="关闭" Click="CloseButton_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Content -->
+            <Grid Grid.Row="1">
+                <views:IdeasView x:Name="IdeasView" Visibility="Collapsed"/>
+                <views:CompletedView x:Name="CompletedView" Visibility="Collapsed"/>
+                <views:SettingsView x:Name="SettingsView" Visibility="Collapsed"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
