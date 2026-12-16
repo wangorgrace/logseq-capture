@@ -61,6 +61,49 @@ public sealed class LogseqSyncService
             .ToList();
     }
 
+    public async Task<ListCompletedResult> ListCompletedAsync(CancellationToken ct = default)
+    {
+        var tasks = await _tududi.ListTasksAsync(ct);
+        var projects = await _tududi.ListProjectsAsync(ct);
+        var completed = new List<CompletedTaskItem>();
+        var skipped = new List<SkippedItem>();
+
+        foreach (var task in tasks)
+        {
+            if (!string.Equals(task.Status, "completed", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!SourceLink.TryGetBlockUuid(task.Note, out var blockUuid))
+                continue;
+
+            var block = await _logseq.GetBlockAsync(blockUuid, ct);
+            if (block is null)
+            {
+                skipped.Add(new SkippedItem(task.Uid, "Logseq 中找不到来源块"));
+                continue;
+            }
+            if (!TryGetPropertyValue(block, MarkerProperties.Task, out var marker) ||
+                marker.Trim() != task.Uid)
+            {
+                skipped.Add(new SkippedItem(task.Uid, "Logseq 块的 tududi-task 标记缺失或不一致"));
+                continue;
+            }
+            if (HasProperty(block, MarkerProperties.Summary) ||
+                block.Children.Any(c => c.Text.TrimStart().StartsWith("完成总结（", StringComparison.Ordinal)))
+                continue;
+
+            completed.Add(new CompletedTaskItem(
+                task.Uid,
+                task.Id,
+                task.Name,
+                block.JournalDate ?? "",
+                block.Uuid,
+                task.Note,
+                projects.FirstOrDefault(p => p.Id == task.ProjectId)?.Name));
+        }
+
+        return new ListCompletedResult(completed, skipped);
+    }
+
     public async Task<CreatedTask> PromoteAsync(
         string blockUuid, PromoteRequest request, CancellationToken ct = default)
     {
