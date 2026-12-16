@@ -66,13 +66,7 @@ public sealed class LogseqSyncService
     {
         using var lockHandle = await _syncLock.AcquireAsync(ct);
 
-        var block = await _logseq.GetBlockAsync(blockUuid, ct)
-            ?? throw new SyncException($"找不到 Logseq 块：{blockUuid}");
-        foreach (var marker in MarkerProperties.Destinations)
-        {
-            if (HasProperty(block, marker))
-                throw new SyncException($"该想法已处理（{marker}）");
-        }
+        var block = await EnsureUnprocessedAsync(blockUuid, ct);
 
         var title = NormalizeTitle(string.IsNullOrWhiteSpace(request.Title) ? block.Text : request.Title);
         if (title.Length == 0)
@@ -112,6 +106,44 @@ public sealed class LogseqSyncService
             throw new SyncException($"任务已创建（uid={created.Uid}, id={created.Id}, 名称={created.Name}），但在 Logseq 写入标记失败：{ex.Message}", ex);
         }
         return created;
+    }
+
+    public async Task<CreatedComment> CommentAsync(
+        string blockUuid, string taskIdentifier, string? bodyOverride = null, CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        var block = await EnsureUnprocessedAsync(blockUuid, ct);
+
+        var body = (bodyOverride ?? block.Text).Trim();
+        if (body.Length == 0)
+            throw new SyncException("评论内容不能为空");
+
+        var task = await _tududi.GetTaskAsync(taskIdentifier, ct)
+            ?? throw new SyncException($"找不到目标任务：{taskIdentifier}");
+
+        var created = await _tududi.CreateCommentAsync(task.Uid, body, ct);
+        try
+        {
+            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Comment, task.Uid, ct);
+        }
+        catch (Exception ex)
+        {
+            throw new SyncException($"评论已创建（uid={created.Uid}，目标任务={task.Uid}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+        }
+        return created;
+    }
+
+    private async Task<LogseqBlock> EnsureUnprocessedAsync(string blockUuid, CancellationToken ct)
+    {
+        var block = await _logseq.GetBlockAsync(blockUuid, ct)
+            ?? throw new SyncException($"找不到 Logseq 块：{blockUuid}");
+        foreach (var marker in MarkerProperties.Destinations)
+        {
+            if (HasProperty(block, marker))
+                throw new SyncException($"该想法已处理（{marker}）");
+        }
+        return block;
     }
 
     private static string NormalizeTitle(string? text) =>
