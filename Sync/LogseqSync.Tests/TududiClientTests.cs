@@ -100,6 +100,23 @@ public class TududiClientTests
     }
 
     [Fact]
+    public async Task ListTasks_accepts_real_tududi_numeric_statuses()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.OK, """
+            {"tasks":[
+              {"uid":"t0","id":1,"name":"A","status":0,"project_id":null,"note":null},
+              {"uid":"t2","id":2,"name":"B","status":2,"project":null},
+              {"uid":"t3","id":3,"name":"C","status":3}
+            ]}
+            """);
+
+        var tasks = await client.ListTasksAsync();
+
+        Assert.Equal(["pending", "completed", "archived"], tasks.Select(t => t.Status));
+    }
+
+    [Fact]
     public async Task GetTask_returns_null_on_404_and_parses_on_200()
     {
         var (client, handler) = Create();

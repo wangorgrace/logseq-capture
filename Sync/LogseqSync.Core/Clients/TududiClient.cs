@@ -163,7 +163,7 @@ public sealed class TududiClient : ITududiClient
         var id = RequireInt(e, "id");
         var name = RequireString(e, "name");
         var note = e.TryGetProperty("note", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : "";
-        var status = RequireString(e, "status");
+        var status = ParseStatus(e);
 
         int? projectId = null;
         if (e.TryGetProperty("project_id", out var pid) && pid.ValueKind == JsonValueKind.Number && pid.TryGetInt32(out var p))
@@ -173,6 +173,31 @@ public sealed class TududiClient : ITududiClient
             projectId = pr;
 
         return new TududiTask(uid, id, name, note, status, projectId);
+    }
+
+    // Real tududi returns numeric statuses (0 not_started … 6 planned); tests/fixtures may use strings.
+    private static string ParseStatus(JsonElement e)
+    {
+        if (!e.TryGetProperty("status", out var s))
+            throw Invalid();
+        if (s.ValueKind == JsonValueKind.String)
+        {
+            var value = s.GetString()!.Trim();
+            return string.Equals(value, "done", StringComparison.OrdinalIgnoreCase) ? "completed" : value;
+        }
+        if (s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var n))
+            return n switch
+            {
+                0 => "pending",
+                1 => "in_progress",
+                2 => "completed",
+                3 => "archived",
+                4 => "waiting",
+                5 => "cancelled",
+                6 => "planned",
+                _ => n.ToString(),
+            };
+        throw Invalid();
     }
 
     private static string RequireString(JsonElement obj, string name) =>
