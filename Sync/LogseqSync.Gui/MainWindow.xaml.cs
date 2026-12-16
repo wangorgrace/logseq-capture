@@ -16,8 +16,8 @@ public partial class MainWindow : Window
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         InitializeComponent();
 
-        IdeasView.Initialize(CreateService);
-        CompletedView.Initialize(CreateService);
+        IdeasView.Initialize(CreateService, MarkTududiDirty);
+        CompletedView.Initialize(CreateService, MarkTududiDirty);
         TududiView.Initialize(_configStore);
         SettingsView.Initialize(_configStore);
 

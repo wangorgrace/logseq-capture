@@ -9,6 +9,7 @@ namespace LogseqSync.Gui.Views;
 public partial class IdeasView : UserControl
 {
     private Func<LogseqSyncService>? _serviceFactory;
+    private Action? _onWroteToTududi;
     private readonly ObservableCollection<IdeaRow> _ideas = new();
     private bool _autoLoadDone;
 
@@ -57,8 +58,11 @@ public partial class IdeasView : UserControl
         IsVisibleChanged += OnIsVisibleChanged;
     }
 
-    public void Initialize(Func<LogseqSyncService> serviceFactory) =>
+    public void Initialize(Func<LogseqSyncService> serviceFactory, Action onWroteToTududi)
+    {
         _serviceFactory = serviceFactory ?? throw new ArgumentNullException(nameof(serviceFactory));
+        _onWroteToTududi = onWroteToTududi ?? throw new ArgumentNullException(nameof(onWroteToTududi));
+    }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
@@ -254,6 +258,7 @@ public partial class IdeasView : UserControl
                 new PromoteRequest(TaskTitle.Text, project?.Name, due, priority, TaskNote.Text));
             RemoveIdea(row);
             StatusText.Text = $"已创建任务：{created.Name}";
+            _onWroteToTududi?.Invoke();
         }
         catch (Exception ex)
         {
@@ -286,6 +291,7 @@ public partial class IdeasView : UserControl
             await svc.CommentAsync(row.Block.BlockUuid, task.Uid, CommentBody.Text);
             RemoveIdea(row);
             StatusText.Text = "已添加评论";
+            _onWroteToTududi?.Invoke();
         }
         catch (Exception ex)
         {
@@ -314,6 +320,7 @@ public partial class IdeasView : UserControl
             var created = await svc.CreateNoteAsync(row.Block.BlockUuid, NoteTitle.Text, NoteContent.Text, project?.Name);
             RemoveIdea(row);
             StatusText.Text = $"已创建笔记：{created.Title}";
+            _onWroteToTududi?.Invoke();
         }
         catch (Exception ex)
         {
