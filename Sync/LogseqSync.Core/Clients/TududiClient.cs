@@ -118,7 +118,7 @@ public sealed class TududiClient : ITududiClient
         }
     }
 
-    private static JsonDocument ParseSuccess(int status, string text)
+    private JsonDocument ParseSuccess(int status, string text)
     {
         if (status < 200 || status >= 300)
             throw new SyncException($"tududi 请求失败（{status}）：{Snippet(text)}");
@@ -189,10 +189,11 @@ public sealed class TududiClient : ITududiClient
             ? result
             : throw Invalid();
 
-    private static string Snippet(string text)
+    private string Snippet(string text)
     {
         var trimmed = text.Trim();
-        return trimmed.Length <= 300 ? trimmed : trimmed[..300] + "…";
+        var safe = _token.Length > 0 ? trimmed.Replace(_token, "***") : trimmed;
+        return safe.Length <= 300 ? safe : safe[..300] + "…";
     }
 
     private static SyncException Invalid() => new("tududi 返回了无法解析的响应");

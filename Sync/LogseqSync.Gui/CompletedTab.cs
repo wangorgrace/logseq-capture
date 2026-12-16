@@ -83,14 +83,13 @@ public sealed class CompletedTab : UserControl
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 4,
+            RowCount = 3,
             Margin = new Padding(0),
         };
         right.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         right.Controls.Add(new Label { Text = "备注", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
@@ -185,12 +184,17 @@ public sealed class CompletedTab : UserControl
 
         var item = _tasks[index];
         _writeBackButton.Enabled = false;
+        _refreshButton.Enabled = false;
         try
         {
             var svc = _serviceFactory();
             await svc.WriteBackAsync(item.TaskUid, _summaryBox.Text);
-            _tasks.RemoveAt(index);
-            _tasksList.Items.RemoveAt(index);
+            var currentIndex = _tasks.IndexOf(item);
+            if (currentIndex >= 0)
+            {
+                _tasks.RemoveAt(currentIndex);
+                _tasksList.Items.RemoveAt(currentIndex);
+            }
             _tasksList.SelectedIndex = -1;
             _noteBox.Text = "";
             _summaryBox.Text = "";
@@ -203,6 +207,7 @@ public sealed class CompletedTab : UserControl
         finally
         {
             _writeBackButton.Enabled = true;
+            _refreshButton.Enabled = true;
         }
     }
 

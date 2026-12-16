@@ -49,7 +49,7 @@ public sealed class IdeasTab : UserControl
     {
         _serviceFactory = serviceFactory ?? throw new ArgumentNullException(nameof(serviceFactory));
 
-        _sincePicker.Value = DateTime.Today.AddDays(-13);
+        _sincePicker.Value = LogseqSyncService.DefaultIdeasSince(DateOnly.FromDateTime(DateTime.Today)).ToDateTime(TimeOnly.MinValue);
         _untilPicker.Value = DateTime.Today;
         _taskPriority.Items.AddRange(new object[] { "不设置", "low", "medium", "high" });
         _taskPriority.SelectedIndex = 0;
@@ -359,6 +359,7 @@ public sealed class IdeasTab : UserControl
     private void Prefill(string text)
     {
         _taskTitle.Text = text;
+        _taskNote.Text = "";
         _commentBody.Text = text;
         _noteTitle.Text = text;
         _noteContent.Text = text;

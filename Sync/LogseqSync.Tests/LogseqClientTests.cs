@@ -185,6 +185,22 @@ public class LogseqClientTests
         Assert.Contains("无法解析", parseError.Message);
     }
 
+    [Fact]
+    public async Task Api_and_http_errors_scrub_configured_token()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.Unauthorized, """{"error":"bad logseq-token"}""");
+        handler.Respond(HttpStatusCode.OK, """{"error":"rejected logseq-token"}""");
+
+        var httpError = await Assert.ThrowsAsync<SyncException>(() => client.GetCurrentGraphNameAsync());
+        Assert.DoesNotContain("logseq-token", httpError.Message);
+        Assert.Contains("***", httpError.Message);
+
+        var apiError = await Assert.ThrowsAsync<SyncException>(() => client.GetCurrentGraphNameAsync());
+        Assert.DoesNotContain("logseq-token", apiError.Message);
+        Assert.Contains("***", apiError.Message);
+    }
+
     [Theory]
     [InlineData("2026_12_16", 2026, 12, 16)]
     [InlineData("2026-12-16", 2026, 12, 16)]

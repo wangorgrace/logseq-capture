@@ -153,7 +153,7 @@ public sealed class LogseqClient : ILogseqClient
             {
                 var message = error.GetString()!;
                 doc.Dispose();
-                throw new SyncException(message);
+                throw new SyncException(Snippet(message));
             }
 
             return doc;

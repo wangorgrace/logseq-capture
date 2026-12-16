@@ -53,7 +53,7 @@ public sealed class SettingsTab : UserControl
         {
             config = _configStore.Load();
         }
-        catch (Exception ex) when (ex is SyncException or IOException)
+        catch (Exception ex) when (ex is SyncException or IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, ex.Message, "读取配置失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

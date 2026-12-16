@@ -49,7 +49,7 @@ Notes: built against the .NET 9 assemblies and `Wox.Plugin.dll` of PowerToys 0.9
 
 ```
 dotnet build -c Release Sync/LogseqSync.sln
-dotnet test Sync/LogseqSync.Tests/LogseqSync.Tests.csproj
+dotnet test Sync/LogseqSync.Tests/LogseqSync.Tests.csproj -c Release
 ```
 
 GUI：运行 `Sync/LogseqSync.Gui/bin/Release/net10.0-windows/LogseqSync.exe`，在“设置”填 tududi 地址/token 和 Logseq HTTP API 地址/token（与 CLAUDE/Claude 里已有的 Logseq token 相同即可）。配置保存在 `%APPDATA%\LogseqSync\config.json`。
