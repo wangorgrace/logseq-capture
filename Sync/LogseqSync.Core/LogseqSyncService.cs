@@ -207,6 +207,51 @@ public sealed class LogseqSyncService
         return created;
     }
 
+    public async Task<WriteBackResult> WriteBackAsync(
+        string taskUid, string summary, CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        summary = summary?.Trim() ?? "";
+        if (summary.Length == 0)
+            throw new SyncException("总结不能为空");
+
+        var task = await _tududi.GetTaskAsync(taskUid, ct)
+            ?? throw new SyncException($"找不到 tududi 任务：{taskUid}");
+        if (!string.Equals(task.Status, "completed", StringComparison.OrdinalIgnoreCase))
+            throw new SyncException($"任务尚未完成：{task.Name}");
+
+        if (!SourceLink.TryGetBlockUuid(task.Note, out var blockUuid))
+            throw new SyncException("任务备注里找不到 Logseq 来源链接");
+
+        var block = await _logseq.GetBlockAsync(blockUuid, ct)
+            ?? throw new SyncException($"找不到 Logseq 来源块：{blockUuid}");
+        if (!TryGetPropertyValue(block, MarkerProperties.Task, out var marker) ||
+            marker.Trim() != taskUid)
+            throw new SyncException("Logseq 块的 tududi-task 标记缺失或不一致");
+
+        if (HasProperty(block, MarkerProperties.Summary) ||
+            block.Children.Any(c => c.Text.TrimStart().StartsWith("完成总结（", StringComparison.Ordinal)))
+            throw new SyncException("该任务已有总结内容或已回写过，不重复写入");
+
+        var date = _today().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        try
+        {
+            var headerUuid = await _logseq.InsertChildBlockAsync(blockUuid, $"完成总结（{date}）", ct);
+            var paragraphs = Regex.Split(summary, @"\r?\n\s*\r?\n")
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0);
+            foreach (var paragraph in paragraphs)
+                await _logseq.InsertChildBlockAsync(headerUuid, paragraph, ct);
+            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Summary, date, ct);
+        }
+        catch (Exception ex)
+        {
+            throw new SyncException($"写回 Logseq 失败：{ex.Message}", ex);
+        }
+        return new WriteBackResult(taskUid, blockUuid);
+    }
+
     private async Task<LogseqBlock> EnsureUnprocessedAsync(string blockUuid, CancellationToken ct)
     {
         var block = await _logseq.GetBlockAsync(blockUuid, ct)
