@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using LogseqSync.Core.Clients;
 
 namespace LogseqSync.Core;
@@ -58,6 +59,76 @@ public sealed class LogseqSyncService
         return tasks
             .Where(t => !string.Equals(t.Status, "archived", StringComparison.OrdinalIgnoreCase))
             .ToList();
+    }
+
+    public async Task<CreatedTask> PromoteAsync(
+        string blockUuid, PromoteRequest request, CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        var block = await _logseq.GetBlockAsync(blockUuid, ct)
+            ?? throw new SyncException($"找不到 Logseq 块：{blockUuid}");
+        foreach (var marker in MarkerProperties.Destinations)
+        {
+            if (HasProperty(block, marker))
+                throw new SyncException($"该想法已处理（{marker}）");
+        }
+
+        var title = NormalizeTitle(string.IsNullOrWhiteSpace(request.Title) ? block.Text : request.Title);
+        if (title.Length == 0)
+            throw new SyncException("标题不能为空");
+
+        string? priority = null;
+        if (request.Priority is not null)
+        {
+            var normalized = request.Priority.Trim().ToLowerInvariant();
+            if (normalized is not ("low" or "medium" or "high"))
+                throw new SyncException($"无效的优先级：{request.Priority}");
+            priority = normalized;
+        }
+
+        string? due = null;
+        if (request.DueDate is not null)
+        {
+            if (!DateOnly.TryParseExact(request.DueDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                throw new SyncException($"无效的截止日期：{request.DueDate}");
+            due = request.DueDate;
+        }
+
+        var project = await ResolveProjectAsync(request.ProjectName, ct);
+
+        var graphName = await _logseq.GetCurrentGraphNameAsync(ct);
+        var journalDate = block.JournalDate ?? "Logseq";
+        var source = $"来源 Logseq：[{journalDate}](logseq://graph/{Uri.EscapeDataString(graphName)}?block-id={blockUuid})";
+        var note = string.IsNullOrWhiteSpace(request.Note) ? source : source + "\n\n" + request.Note.Trim();
+
+        var created = await _tududi.CreateTaskAsync(new NewTask(title, note, project?.Id, due, priority), ct);
+        try
+        {
+            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Task, created.Uid, ct);
+        }
+        catch (Exception ex)
+        {
+            throw new SyncException($"任务已创建（uid={created.Uid}, id={created.Id}, 名称={created.Name}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+        }
+        return created;
+    }
+
+    private static string NormalizeTitle(string? text) =>
+        Regex.Replace((text ?? "").Trim(), @"\s+", " ");
+
+    private async Task<TududiProject?> ResolveProjectAsync(string? name, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        var matches = (await _tududi.ListProjectsAsync(ct))
+            .Where(p => string.Equals(p.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 0)
+            throw new SyncException($"找不到项目：{name}");
+        if (matches.Count > 1)
+            throw new SyncException($"项目名不唯一：{name}");
+        return matches[0];
     }
 
     internal static bool HasProperty(LogseqBlock block, string name) =>
