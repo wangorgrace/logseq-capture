@@ -13,10 +13,10 @@ public partial class IdeasView : UserControl
     private readonly ObservableCollection<IdeaRow> _ideas = new();
     private bool _autoLoadDone;
 
-    internal sealed record IdeaRow(IdeaBlock Block)
+    internal sealed record IdeaRow(string Id, string Date, string Text, string? BlockUuid, bool Parked)
     {
-        public string JournalDate => Block.JournalDate;
-        public string Preview => SingleLine(Block.Text);
+        public string JournalDate => Date;
+        public string Preview => SingleLine(Text);
 
         private static string SingleLine(string text) =>
             text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
@@ -31,6 +31,12 @@ public partial class IdeasView : UserControl
     internal sealed record TaskChoice(TududiTask? Task)
     {
         public string Name => Task?.Name ?? "请选择任务";
+        public override string ToString() => Name;
+    }
+
+    internal sealed record ParentTaskChoice(TududiTask? Task)
+    {
+        public string Name => Task?.Name ?? "独立任务";
         public override string ToString() => Name;
     }
 
@@ -52,9 +58,11 @@ public partial class IdeasView : UserControl
         TaskRadio.Checked += Destination_Checked;
         CommentRadio.Checked += Destination_Checked;
         NoteRadio.Checked += Destination_Checked;
+        ParkRadio.Checked += Destination_Checked;
         TaskButton.Click += CreateTaskButton_Click;
         CommentButton.Click += AddCommentButton_Click;
         NoteButton.Click += CreateNoteButton_Click;
+        ParkButton.Click += ParkButton_Click;
         IsVisibleChanged += OnIsVisibleChanged;
     }
 
@@ -77,12 +85,14 @@ public partial class IdeasView : UserControl
 
     private void UpdateDestinationPanels()
     {
-        if (TaskPanel is null || CommentPanel is null || NotePanel is null)
+        if (TaskPanel is null || CommentPanel is null || NotePanel is null || ParkPanel is null
+            || TaskRadio is null || CommentRadio is null || NoteRadio is null || ParkRadio is null)
             return;
 
         TaskPanel.Visibility = TaskRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         CommentPanel.Visibility = CommentRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         NotePanel.Visibility = NoteRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ParkPanel.Visibility = ParkRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void LoadButton_Click(object sender, RoutedEventArgs e) => await LoadAsync();
@@ -92,7 +102,8 @@ public partial class IdeasView : UserControl
         if (!LoadButton.IsEnabled)
             return;
 
-        if (SincePicker.SelectedDate is null || UntilPicker.SelectedDate is null)
+        var showParked = ShowParkedCheck.IsChecked == true;
+        if (!showParked && (SincePicker.SelectedDate is null || UntilPicker.SelectedDate is null))
         {
             ShowNotice("加载想法", "请选择起止日期", NoticeTone.Warning);
             return;
@@ -114,17 +125,33 @@ public partial class IdeasView : UserControl
 
             try
             {
-                var ideas = await svc.ListIdeasAsync(
-                    DateOnly.FromDateTime(SincePicker.SelectedDate.Value),
-                    DateOnly.FromDateTime(UntilPicker.SelectedDate.Value));
-                _ideas.Clear();
-                foreach (var idea in ideas)
-                    _ideas.Add(new IdeaRow(idea));
+                if (showParked)
+                {
+                    var parked = await svc.ListParkedAsync();
+                    _ideas.Clear();
+                    foreach (var p in parked)
+                        _ideas.Add(new IdeaRow(
+                            p.Id,
+                            "待考虑 " + (p.ParkedAt.Length >= 10 ? p.ParkedAt[..10] : p.ParkedAt),
+                            p.Text,
+                            p.BlockUuid,
+                            true));
+                    StatusText.Text = $"已加载 {parked.Count} 条待考虑";
+                }
+                else
+                {
+                    var ideas = await svc.ListIdeasAsync(
+                        DateOnly.FromDateTime(SincePicker.SelectedDate!.Value),
+                        DateOnly.FromDateTime(UntilPicker.SelectedDate!.Value));
+                    _ideas.Clear();
+                    foreach (var idea in ideas)
+                        _ideas.Add(new IdeaRow(idea.BlockUuid, idea.JournalDate, idea.Text, idea.BlockUuid, false));
+                    StatusText.Text = $"已加载 {ideas.Count} 条想法";
+                }
                 IdeasList.SelectedIndex = _ideas.Count > 0 ? 0 : -1;
                 if (_ideas.Count == 0)
                     Prefill("");
                 EmptyHint.Visibility = _ideas.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                StatusText.Text = $"已加载 {ideas.Count} 条想法";
             }
             catch (Exception ex)
             {
@@ -185,15 +212,21 @@ public partial class IdeasView : UserControl
     {
         CommentTask.Items.Clear();
         CommentTask.Items.Add(new TaskChoice(null));
+        TaskParent.Items.Clear();
+        TaskParent.Items.Add(new ParentTaskChoice(null));
         foreach (var task in tasks)
+        {
             CommentTask.Items.Add(new TaskChoice(task));
+            TaskParent.Items.Add(new ParentTaskChoice(task));
+        }
         CommentTask.SelectedIndex = 0;
+        TaskParent.SelectedIndex = 0;
     }
 
     private void IdeasList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (IdeasList.SelectedItem is IdeaRow row)
-            Prefill(row.Block.Text);
+            Prefill(row.Text);
     }
 
     private void Prefill(string text)
@@ -224,7 +257,7 @@ public partial class IdeasView : UserControl
 
         var next = Math.Min(index, _ideas.Count - 1);
         IdeasList.SelectedIndex = next;
-        Prefill(_ideas[next].Block.Text);
+        Prefill(_ideas[next].Text);
     }
 
     private async void CreateTaskButton_Click(object sender, RoutedEventArgs e)
@@ -252,13 +285,12 @@ public partial class IdeasView : UserControl
         {
             var svc = GetService();
             var project = (TaskProject.SelectedItem as ProjectChoice)?.Project;
+            var parentTask = (TaskParent.SelectedItem as ParentTaskChoice)?.Task?.Uid;
             var priority = TaskPriority.SelectedIndex <= 0 ? null : TaskPriority.SelectedItem as string;
             var created = await svc.PromoteAsync(
-                row.Block.BlockUuid,
-                new PromoteRequest(TaskTitle.Text, project?.Name, due, priority, TaskNote.Text));
-            RemoveIdea(row);
-            StatusText.Text = $"已创建任务：{created.Name}";
-            _onWroteToTududi?.Invoke();
+                row.BlockUuid,
+                new PromoteRequest(TaskTitle.Text, project?.Name, due, priority, TaskNote.Text, parentTask));
+            await FinishRowAsync(svc, row, $"已创建任务：{created.Name}");
         }
         catch (Exception ex)
         {
@@ -288,10 +320,8 @@ public partial class IdeasView : UserControl
         try
         {
             var svc = GetService();
-            await svc.CommentAsync(row.Block.BlockUuid, task.Uid, CommentBody.Text);
-            RemoveIdea(row);
-            StatusText.Text = "已添加评论";
-            _onWroteToTududi?.Invoke();
+            await svc.CommentAsync(row.BlockUuid, task.Uid, CommentBody.Text);
+            await FinishRowAsync(svc, row, "已添加评论");
         }
         catch (Exception ex)
         {
@@ -317,10 +347,8 @@ public partial class IdeasView : UserControl
         {
             var svc = GetService();
             var project = (NoteProject.SelectedItem as ProjectChoice)?.Project;
-            var created = await svc.CreateNoteAsync(row.Block.BlockUuid, NoteTitle.Text, NoteContent.Text, project?.Name);
-            RemoveIdea(row);
-            StatusText.Text = $"已创建笔记：{created.Title}";
-            _onWroteToTududi?.Invoke();
+            var created = await svc.CreateNoteAsync(row.BlockUuid, NoteTitle.Text, NoteContent.Text, project?.Name);
+            await FinishRowAsync(svc, row, $"已创建笔记：{created.Title}");
         }
         catch (Exception ex)
         {
@@ -329,6 +357,56 @@ public partial class IdeasView : UserControl
         finally
         {
             NoteButton.IsEnabled = true;
+        }
+    }
+
+    private async Task FinishRowAsync(LogseqSyncService svc, IdeaRow row, string status)
+    {
+        RemoveIdea(row);
+        if (row.Parked)
+        {
+            try
+            {
+                await svc.UnparkAsync(row.Id);
+            }
+            catch (Exception ex)
+            {
+                ShowError("更新待考虑失败", ex);
+            }
+        }
+        StatusText.Text = status;
+        _onWroteToTududi?.Invoke();
+    }
+
+    private async void ParkButton_Click(object sender, RoutedEventArgs e)
+    {
+        var row = SelectedRow;
+        if (row is null)
+        {
+            ShowSelectIdea();
+            return;
+        }
+        if (row.Parked)
+        {
+            ShowNotice("放入待考虑", "该想法已在待考虑中", NoticeTone.Warning);
+            return;
+        }
+
+        ParkButton.IsEnabled = false;
+        try
+        {
+            var svc = GetService();
+            await svc.ParkAsync(row.BlockUuid, null, "logseq");
+            RemoveIdea(row);
+            StatusText.Text = "已放入待考虑";
+        }
+        catch (Exception ex)
+        {
+            ShowError("放入待考虑失败", ex);
+        }
+        finally
+        {
+            ParkButton.IsEnabled = true;
         }
     }
 

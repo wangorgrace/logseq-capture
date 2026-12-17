@@ -31,6 +31,7 @@
                 <DatePicker x:Name="SincePicker" Style="{StaticResource LinearDatePickerStyle}" Width="118" Margin="0,0,10,0"/>
                 <TextBlock Text="到" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,0"/>
                 <DatePicker x:Name="UntilPicker" Style="{StaticResource LinearDatePickerStyle}" Width="118" Margin="0,0,10,0"/>
+                <CheckBox x:Name="ShowParkedCheck" Content="显示待考虑" Style="{StaticResource LinearCheckBoxStyle}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <Button x:Name="LoadButton" Content="加载想法" Style="{StaticResource SecondaryButtonStyle}"/>
                 <Border Background="{StaticResource Surface1Brush}" BorderBrush="{StaticResource HairlineBrush}"
                         BorderThickness="1" CornerRadius="999" Padding="10,4" Margin="12,0,0,0" VerticalAlignment="Center">
@@ -80,6 +81,8 @@
                                          Style="{StaticResource DestinationRadioStyle}"/>
                             <RadioButton x:Name="NoteRadio" Content="新建笔记" GroupName="Destination"
                                          Style="{StaticResource DestinationRadioStyle}"/>
+                            <RadioButton x:Name="ParkRadio" Content="待考虑" GroupName="Destination"
+                                         Style="{StaticResource DestinationRadioStyle}"/>
                         </StackPanel>
 
                         <Grid>
@@ -100,6 +103,14 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="项目" Style="{StaticResource FieldLabelStyle}"/>
                                     <ComboBox x:Name="TaskProject" Grid.Column="1" Style="{StaticResource LinearComboBoxStyle}"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="76"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="父任务" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="TaskParent" Grid.Column="1" Style="{StaticResource LinearComboBoxStyle}"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
@@ -183,6 +194,14 @@
                                     <ComboBox x:Name="NoteProject" Grid.Column="1" Style="{StaticResource LinearComboBoxStyle}"/>
                                 </Grid>
                                 <Button x:Name="NoteButton" Content="创建笔记" Style="{StaticResource PrimaryButtonStyle}"
+                                        HorizontalAlignment="Right" MinWidth="104"/>
+                            </StackPanel>
+
+                            <!-- Park form -->
+                            <StackPanel x:Name="ParkPanel" Visibility="Collapsed">
+                                <TextBlock Text="暂时不处理的想法会放进待考虑，之后可以在‘显示待考虑’里再拿出来。"
+                                           Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                                <Button x:Name="ParkButton" Content="放入待考虑" Style="{StaticResource PrimaryButtonStyle}"
                                         HorizontalAlignment="Right" MinWidth="104"/>
                             </StackPanel>
                         </Grid>
