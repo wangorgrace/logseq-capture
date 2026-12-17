@@ -169,6 +169,38 @@ public class TududiClientTests
     }
 
     [Fact]
+    public async Task CreateTask_sends_parent_task_id_when_set()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.Created, """{"uid":"t2","id":102,"name":"Child"}""");
+
+        await client.CreateTaskAsync(new NewTask("Child", "", 7, null, null, 50));
+
+        using var doc = JsonDocument.Parse(handler.RequestBodies[0]);
+        Assert.Equal(50, doc.RootElement.GetProperty("parent_task_id").GetInt32());
+    }
+
+    [Fact]
+    public async Task ListTasks_flattens_nested_subtasks()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.OK, """
+            {"tasks":[
+              {"uid":"t1","id":10,"name":"Parent","status":"pending","project_id":3,
+               "subtasks":[
+                 {"uid":"s1","id":11,"name":"Child","status":"pending","project_id":3,
+                  "subtasks":[{"uid":"g1","id":12,"name":"Grandchild","status":"pending","project_id":3}]}
+               ]}
+            ]}
+            """);
+
+        var tasks = await client.ListTasksAsync();
+
+        Assert.Equal(["t1", "s1", "g1"], tasks.Select(t => t.Uid));
+        Assert.Equal([10, 11, 12], tasks.Select(t => t.Id));
+    }
+
+    [Fact]
     public async Task CreateComment_posts_body_to_task_comments_and_parses_uid()
     {
         var (client, handler) = Create();

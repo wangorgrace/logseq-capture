@@ -13,7 +13,7 @@ public sealed record TududiProject(string Uid, int Id, string Name);
 
 public sealed record TududiTask(string Uid, int Id, string Name, string Note, string Status, int? ProjectId);
 
-public sealed record NewTask(string Name, string Note, int? ProjectId, string? DueDate, string? Priority);
+public sealed record NewTask(string Name, string Note, int? ProjectId, string? DueDate, string? Priority, int? ParentTaskId = null);
 
 public sealed record NewNote(string Title, string Content, string? ProjectUid);
 
@@ -28,7 +28,8 @@ public sealed record PromoteRequest(
     string? ProjectName = null,
     string? DueDate = null,
     string? Priority = null,
-    string? Note = null);
+    string? Note = null,
+    string? ParentTaskIdentifier = null);
 
 public sealed record CompletedTaskItem(
     string TaskUid,

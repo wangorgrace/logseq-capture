@@ -97,6 +97,24 @@ public class CommandLineTests
     }
 
     [Fact]
+    public async Task Promote_parses_parent_task_option()
+    {
+        var tududi = new FakeTududiClient();
+        var logseq = new FakeLogseqClient();
+        logseq.Blocks["b1"] = Block("b1", "idea");
+        tududi.Tasks.Add(new TududiTask("parent-uid", 50, "Parent", "", "pending", 7));
+
+        var (exitCode, stdout, stderr) = await RunAsync(
+            ["promote", "b1", "--parent-task", "parent-uid"], tududi, logseq);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("", stderr);
+        var newTask = Assert.Single(tududi.CreatedTasks);
+        Assert.Equal(50, newTask.ParentTaskId);
+        Assert.Equal(7, newTask.ProjectId);
+    }
+
+    [Fact]
     public async Task Comment_and_Note_read_text_files_and_print_json()
     {
         var dir = TempDir();

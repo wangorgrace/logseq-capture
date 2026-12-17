@@ -15,7 +15,7 @@ public static class CommandLine
     private const string Usage =
         "用法：\n" +
         "  logseq-sync list-ideas [--since yyyy-MM-dd] [--until yyyy-MM-dd]\n" +
-        "  logseq-sync promote <blockUuid> [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT]\n" +
+        "  logseq-sync promote <blockUuid> [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT] [--parent-task TASK]\n" +
         "  logseq-sync comment <blockUuid> --task <taskIdOrUid> [--text-file PATH]\n" +
         "  logseq-sync note <blockUuid> [--title TEXT] [--content-file PATH] [--project NAME]\n" +
         "  logseq-sync list-completed\n" +
@@ -65,14 +65,15 @@ public static class CommandLine
             case "promote":
             {
                 RequirePositionals(positionals, 1);
-                Allow(options, "--title", "--project", "--due", "--priority", "--note");
+                Allow(options, "--title", "--project", "--due", "--priority", "--note", "--parent-task");
                 var blockUuid = positionals[0];
                 var request = new PromoteRequest(
                     Title: Opt(options, "--title"),
                     ProjectName: Opt(options, "--project"),
                     DueDate: Opt(options, "--due"),
                     Priority: Opt(options, "--priority"),
-                    Note: Opt(options, "--note"));
+                    Note: Opt(options, "--note"),
+                    ParentTaskIdentifier: Opt(options, "--parent-task"));
                 var task = await serviceFactory().PromoteAsync(blockUuid, request, ct);
                 return Json(new { task, blockUuid });
             }

@@ -132,6 +132,14 @@ public sealed class LogseqSyncService
             due = request.DueDate;
         }
 
+        TududiTask? parent = null;
+        if (!string.IsNullOrWhiteSpace(request.ParentTaskIdentifier))
+        {
+            var parentIdentifier = request.ParentTaskIdentifier.Trim();
+            parent = await _tududi.GetTaskAsync(parentIdentifier, ct)
+                ?? throw new SyncException($"找不到父任务：{parentIdentifier}");
+        }
+
         var project = await ResolveProjectAsync(request.ProjectName, ct);
 
         var graphName = await _logseq.GetCurrentGraphNameAsync(ct);
@@ -139,7 +147,8 @@ public sealed class LogseqSyncService
         var source = $"来源 Logseq：[{journalDate}](logseq://graph/{Uri.EscapeDataString(graphName)}?block-id={blockUuid})";
         var note = string.IsNullOrWhiteSpace(request.Note) ? source : source + "\n\n" + request.Note.Trim();
 
-        var created = await _tududi.CreateTaskAsync(new NewTask(title, note, project?.Id, due, priority), ct);
+        var created = await _tududi.CreateTaskAsync(
+            new NewTask(title, note, project?.Id ?? parent?.ProjectId, due, priority, parent?.Id), ct);
         try
         {
             await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Task, created.Uid, ct);

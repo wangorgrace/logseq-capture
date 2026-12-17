@@ -30,7 +30,22 @@ public sealed class TududiClient : ITududiClient
     public async Task<IReadOnlyList<TududiTask>> ListTasksAsync(CancellationToken ct = default)
     {
         using var doc = await SendAsync(HttpMethod.Get, "/api/tasks?type=all", null, ct);
-        return ListItems(doc.RootElement, "tasks").Select(ParseTask).ToList();
+        var tasks = new List<TududiTask>();
+        foreach (var item in ListItems(doc.RootElement, "tasks"))
+            AddTaskTree(item, tasks);
+        return tasks;
+    }
+
+    private static void AddTaskTree(JsonElement e, List<TududiTask> tasks)
+    {
+        tasks.Add(ParseTask(e));
+        if (e.ValueKind == JsonValueKind.Object &&
+            e.TryGetProperty("subtasks", out var subtasks) &&
+            subtasks.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var child in subtasks.EnumerateArray())
+                AddTaskTree(child, tasks);
+        }
     }
 
     public async Task<TududiTask?> GetTaskAsync(string idOrUid, CancellationToken ct = default)
@@ -54,6 +69,8 @@ public sealed class TududiClient : ITududiClient
             payload["due_date"] = task.DueDate;
         if (!string.IsNullOrEmpty(task.Priority))
             payload["priority"] = task.Priority;
+        if (task.ParentTaskId.HasValue)
+            payload["parent_task_id"] = task.ParentTaskId.Value;
 
         using var doc = await SendAsync(HttpMethod.Post, "/api/task", payload, ct);
         var item = Unwrap(doc.RootElement, "task");
