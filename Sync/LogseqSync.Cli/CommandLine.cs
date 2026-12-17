@@ -15,9 +15,9 @@ public static class CommandLine
     private const string Usage =
         "用法：\n" +
         "  logseq-sync list-ideas [--since yyyy-MM-dd] [--until yyyy-MM-dd]\n" +
-        "  logseq-sync promote <blockUuid> [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT] [--parent-task TASK]\n" +
-        "  logseq-sync comment <blockUuid> --task <taskIdOrUid> [--text-file PATH]\n" +
-        "  logseq-sync note <blockUuid> [--title TEXT] [--content-file PATH] [--project NAME]\n" +
+        "  logseq-sync promote [<blockUuid>] [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT | --note-file PATH] [--parent-task TASK]\n" +
+        "  logseq-sync comment [<blockUuid>] --task <taskIdOrUid> [--text-file PATH]\n" +
+        "  logseq-sync note [<blockUuid>] [--title TEXT] [--content-file PATH] [--project NAME]\n" +
         "  logseq-sync list-completed\n" +
         "  logseq-sync write-back <taskUid> --summary-file PATH";
 
@@ -64,24 +64,27 @@ public static class CommandLine
             }
             case "promote":
             {
-                RequirePositionals(positionals, 1);
-                Allow(options, "--title", "--project", "--due", "--priority", "--note", "--parent-task");
-                var blockUuid = positionals[0];
+                var blockUuid = OptionalPositional(positionals);
+                Allow(options, "--title", "--project", "--due", "--priority", "--note", "--note-file", "--parent-task");
+                if (options.ContainsKey("--note") && options.ContainsKey("--note-file"))
+                    throw new SyncException("不能同时指定 --note 和 --note-file");
+                var noteText = options.TryGetValue("--note-file", out var noteFile)
+                    ? ReadFile(noteFile)
+                    : Opt(options, "--note");
                 var request = new PromoteRequest(
                     Title: Opt(options, "--title"),
                     ProjectName: Opt(options, "--project"),
                     DueDate: Opt(options, "--due"),
                     Priority: Opt(options, "--priority"),
-                    Note: Opt(options, "--note"),
+                    Note: noteText,
                     ParentTaskIdentifier: Opt(options, "--parent-task"));
                 var task = await serviceFactory().PromoteAsync(blockUuid, request, ct);
                 return Json(new { task, blockUuid });
             }
             case "comment":
             {
-                RequirePositionals(positionals, 1);
+                var blockUuid = OptionalPositional(positionals);
                 Allow(options, "--task", "--text-file");
-                var blockUuid = positionals[0];
                 var taskIdentifier = Opt(options, "--task")
                     ?? throw new SyncException($"缺少选项：--task\n{Usage}");
                 var bodyOverride = options.TryGetValue("--text-file", out var textFile)
@@ -92,9 +95,8 @@ public static class CommandLine
             }
             case "note":
             {
-                RequirePositionals(positionals, 1);
+                var blockUuid = OptionalPositional(positionals);
                 Allow(options, "--title", "--content-file", "--project");
-                var blockUuid = positionals[0];
                 var contentOverride = options.TryGetValue("--content-file", out var contentFile)
                     ? ReadFile(contentFile)
                     : null;
@@ -153,6 +155,13 @@ public static class CommandLine
             throw new SyncException($"缺少位置参数\n{Usage}");
         if (positionals.Count > expected)
             throw new SyncException($"多余的参数：{positionals[expected]}\n{Usage}");
+    }
+
+    private static string? OptionalPositional(List<string> positionals)
+    {
+        if (positionals.Count > 1)
+            throw new SyncException($"多余的参数：{positionals[1]}\n{Usage}");
+        return positionals.FirstOrDefault();
     }
 
     private static void Allow(Dictionary<string, string> options, params string[] allowed)

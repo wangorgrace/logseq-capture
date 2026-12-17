@@ -177,6 +177,98 @@ public class CommandLineTests
     }
 
     [Fact]
+    public async Task Promote_without_block_accepts_note_file()
+    {
+        var dir = TempDir();
+        try
+        {
+            var noteFile = Path.Combine(dir, "note.txt");
+            await File.WriteAllTextAsync(noteFile, " 第一行\n第二行 ", Encoding.UTF8);
+            var tududi = new FakeTududiClient();
+            var logseq = new FakeLogseqClient();
+
+            var (exitCode, stdout, stderr) = await RunAsync(
+                ["promote", "--title", "T", "--note-file", noteFile], tududi, logseq);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal("", stderr);
+            var newTask = Assert.Single(tududi.CreatedTasks);
+            Assert.Equal("T", newTask.Name);
+            Assert.Equal("第一行\n第二行", newTask.Note);
+            Assert.Empty(logseq.GetBlockCalls);
+            Assert.Empty(logseq.UpsertedProperties);
+            using var json = JsonDocument.Parse(stdout);
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("blockUuid").ValueKind);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task Promote_rejects_note_and_note_file_together()
+    {
+        var (exitCode, stdout, stderr) = await RunAsync(
+            ["promote", "--title", "T", "--note", "N", "--note-file", "unused.txt"]);
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("", stdout);
+        Assert.Contains("不能同时指定 --note 和 --note-file", stderr);
+    }
+
+    [Fact]
+    public async Task Comment_and_note_work_without_block_positional()
+    {
+        var dir = TempDir();
+        try
+        {
+            var commentFile = Path.Combine(dir, "comment.txt");
+            var contentFile = Path.Combine(dir, "note.txt");
+            await File.WriteAllTextAsync(commentFile, "评论", Encoding.UTF8);
+            await File.WriteAllTextAsync(contentFile, "笔记内容", Encoding.UTF8);
+
+            var commentTududi = new FakeTududiClient();
+            var commentLogseq = new FakeLogseqClient();
+            commentTududi.Tasks.Add(new TududiTask("t1", 1, "Task 1", "", "pending", null));
+
+            var commentRun = await RunAsync(
+                ["comment", "--task", "t1", "--text-file", commentFile], commentTududi, commentLogseq);
+
+            Assert.Equal(0, commentRun.ExitCode);
+            Assert.Equal("", commentRun.Stderr);
+            var comment = Assert.Single(commentTududi.CreatedComments);
+            Assert.Equal("t1", comment.TaskUid);
+            Assert.Equal("评论", comment.Body);
+            Assert.Empty(commentLogseq.GetBlockCalls);
+            Assert.Empty(commentLogseq.UpsertedProperties);
+            using (var json = JsonDocument.Parse(commentRun.Stdout))
+                Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("blockUuid").ValueKind);
+
+            var noteTududi = new FakeTududiClient();
+            var noteLogseq = new FakeLogseqClient();
+            noteTududi.OnCreateNote = n => new CreatedNote("n1", n.Title);
+
+            var noteRun = await RunAsync(
+                ["note", "--title", "T", "--content-file", contentFile], noteTududi, noteLogseq);
+
+            Assert.Equal(0, noteRun.ExitCode);
+            Assert.Equal("", noteRun.Stderr);
+            var note = Assert.Single(noteTududi.CreatedNotes).Note;
+            Assert.Equal("T", note.Title);
+            Assert.Equal("笔记内容", note.Content);
+            Assert.Empty(noteLogseq.GetBlockCalls);
+            Assert.Empty(noteLogseq.UpsertedProperties);
+            using (var json = JsonDocument.Parse(noteRun.Stdout))
+                Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("blockUuid").ValueKind);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public async Task ListCompleted_and_WriteBack_print_contract_json()
     {
         const string blockUuid = "bbbbbbbb-0000-0000-0000-0000000000b1";

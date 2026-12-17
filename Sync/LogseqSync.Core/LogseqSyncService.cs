@@ -105,13 +105,14 @@ public sealed class LogseqSyncService
     }
 
     public async Task<CreatedTask> PromoteAsync(
-        string blockUuid, PromoteRequest request, CancellationToken ct = default)
+        string? blockUuid, PromoteRequest request, CancellationToken ct = default)
     {
         using var lockHandle = await _syncLock.AcquireAsync(ct);
 
-        var block = await EnsureUnprocessedAsync(blockUuid, ct);
+        var hasBlock = !string.IsNullOrWhiteSpace(blockUuid);
+        var block = hasBlock ? await EnsureUnprocessedAsync(blockUuid!, ct) : null;
 
-        var title = NormalizeTitle(string.IsNullOrWhiteSpace(request.Title) ? block.Text : request.Title);
+        var title = NormalizeTitle(string.IsNullOrWhiteSpace(request.Title) ? (block?.Text ?? "") : request.Title);
         if (title.Length == 0)
             throw new SyncException("标题不能为空");
 
@@ -145,32 +146,44 @@ public sealed class LogseqSyncService
 
         var project = await ResolveProjectAsync(request.ProjectName, ct);
 
-        var graphName = await _logseq.GetCurrentGraphNameAsync(ct);
-        var journalDate = block.JournalDate ?? "Logseq";
-        var source = $"来源 Logseq：[{journalDate}](logseq://graph/{Uri.EscapeDataString(graphName)}?block-id={blockUuid})";
-        var note = string.IsNullOrWhiteSpace(request.Note) ? source : source + "\n\n" + request.Note.Trim();
+        string note;
+        if (block is not null)
+        {
+            var graphName = await _logseq.GetCurrentGraphNameAsync(ct);
+            var journalDate = block.JournalDate ?? "Logseq";
+            var source = $"来源 Logseq：[{journalDate}](logseq://graph/{Uri.EscapeDataString(graphName)}?block-id={blockUuid})";
+            note = string.IsNullOrWhiteSpace(request.Note) ? source : source + "\n\n" + request.Note.Trim();
+        }
+        else
+        {
+            note = request.Note?.Trim() ?? "";
+        }
 
         var created = await _tududi.CreateTaskAsync(
             new NewTask(title, note, project?.Id ?? parent?.ProjectId, due, priority, parent?.Id), ct);
-        try
+        if (hasBlock)
         {
-            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Task, created.Uid, ct);
-        }
-        catch (Exception ex)
-        {
-            throw new SyncException($"任务已创建（uid={created.Uid}, id={created.Id}, 名称={created.Name}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            try
+            {
+                await _logseq.UpsertBlockPropertyAsync(blockUuid!, MarkerProperties.Task, created.Uid, ct);
+            }
+            catch (Exception ex)
+            {
+                throw new SyncException($"任务已创建（uid={created.Uid}, id={created.Id}, 名称={created.Name}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            }
         }
         return created;
     }
 
     public async Task<CreatedComment> CommentAsync(
-        string blockUuid, string taskIdentifier, string? bodyOverride = null, CancellationToken ct = default)
+        string? blockUuid, string taskIdentifier, string? bodyOverride = null, CancellationToken ct = default)
     {
         using var lockHandle = await _syncLock.AcquireAsync(ct);
 
-        var block = await EnsureUnprocessedAsync(blockUuid, ct);
+        var hasBlock = !string.IsNullOrWhiteSpace(blockUuid);
+        var block = hasBlock ? await EnsureUnprocessedAsync(blockUuid!, ct) : null;
 
-        var body = (bodyOverride ?? block.Text).Trim();
+        var body = (bodyOverride ?? block?.Text ?? "").Trim();
         if (body.Length == 0)
             throw new SyncException("评论内容不能为空");
 
@@ -178,43 +191,50 @@ public sealed class LogseqSyncService
             ?? throw new SyncException($"找不到目标任务：{taskIdentifier}");
 
         var created = await _tududi.CreateCommentAsync(task.Uid, body, ct);
-        try
+        if (hasBlock)
         {
-            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Comment, task.Uid, ct);
-        }
-        catch (Exception ex)
-        {
-            throw new SyncException($"评论已创建（uid={created.Uid}，目标任务={task.Uid}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            try
+            {
+                await _logseq.UpsertBlockPropertyAsync(blockUuid!, MarkerProperties.Comment, task.Uid, ct);
+            }
+            catch (Exception ex)
+            {
+                throw new SyncException($"评论已创建（uid={created.Uid}，目标任务={task.Uid}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            }
         }
         return created;
     }
 
     public async Task<CreatedNote> CreateNoteAsync(
-        string blockUuid, string? titleOverride = null, string? contentOverride = null,
+        string? blockUuid, string? titleOverride = null, string? contentOverride = null,
         string? projectName = null, CancellationToken ct = default)
     {
         using var lockHandle = await _syncLock.AcquireAsync(ct);
 
-        var block = await EnsureUnprocessedAsync(blockUuid, ct);
+        var hasBlock = !string.IsNullOrWhiteSpace(blockUuid);
+        var block = hasBlock ? await EnsureUnprocessedAsync(blockUuid!, ct) : null;
 
-        var title = NormalizeTitle(titleOverride ?? block.Text);
+        var title = NormalizeTitle(titleOverride ?? block?.Text);
         if (title.Length == 0)
             throw new SyncException("标题不能为空");
 
-        var content = (contentOverride ?? block.Text).Trim();
+        var content = (contentOverride ?? block?.Text ?? "").Trim();
         if (content.Length == 0)
             throw new SyncException("笔记内容不能为空");
 
         var project = await ResolveProjectAsync(projectName, ct);
 
         var created = await _tududi.CreateNoteAsync(new NewNote(title, content, project?.Uid), ct);
-        try
+        if (hasBlock)
         {
-            await _logseq.UpsertBlockPropertyAsync(blockUuid, MarkerProperties.Note, created.Uid, ct);
-        }
-        catch (Exception ex)
-        {
-            throw new SyncException($"笔记已创建（uid={created.Uid}，标题={created.Title}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            try
+            {
+                await _logseq.UpsertBlockPropertyAsync(blockUuid!, MarkerProperties.Note, created.Uid, ct);
+            }
+            catch (Exception ex)
+            {
+                throw new SyncException($"笔记已创建（uid={created.Uid}，标题={created.Title}），但在 Logseq 写入标记失败：{ex.Message}", ex);
+            }
         }
         return created;
     }
