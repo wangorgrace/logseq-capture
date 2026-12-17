@@ -138,6 +138,9 @@ public sealed class LogseqSyncService
             var parentIdentifier = request.ParentTaskIdentifier.Trim();
             parent = await _tududi.GetTaskAsync(parentIdentifier, ct)
                 ?? throw new SyncException($"找不到父任务：{parentIdentifier}");
+            if (string.Equals(parent.Status, "completed", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(parent.Status, "archived", StringComparison.OrdinalIgnoreCase))
+                throw new SyncException($"父任务已完成或已归档，无法创建子任务：{parent.Name}");
         }
 
         var project = await ResolveProjectAsync(request.ProjectName, ct);

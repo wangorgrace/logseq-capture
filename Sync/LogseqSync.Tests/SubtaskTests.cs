@@ -44,6 +44,23 @@ public class SubtaskTests
         Assert.Empty(logseq.UpsertedProperties);
     }
 
+    [Theory]
+    [InlineData("completed")]
+    [InlineData("archived")]
+    public async Task Promote_with_completed_or_archived_parent_does_not_create_task(string status)
+    {
+        var (service, tududi, logseq) = CreateService();
+        tududi.Tasks.Add(new TududiTask("parent-uid", 50, "Parent", "", status, 7));
+        logseq.Blocks["b1"] = Block("b1", "子任务想法");
+
+        var ex = await Assert.ThrowsAsync<SyncException>(() =>
+            service.PromoteAsync("b1", new PromoteRequest(ParentTaskIdentifier: "parent-uid")));
+
+        Assert.Contains("父任务", ex.Message);
+        Assert.Empty(tududi.CreatedTasks);
+        Assert.Empty(logseq.UpsertedProperties);
+    }
+
     [Fact]
     public async Task Promote_parent_keeps_explicit_project()
     {
