@@ -48,6 +48,8 @@
                                      Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
                         <RadioButton x:Name="CompletedNav" Content="写回总结" GroupName="MainNav" Tag="completed"
                                      Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="TududiNav" Content="tududi" GroupName="MainNav" Tag="tududi"
+                                     Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
                         <RadioButton x:Name="SettingsNav" Content="设置" GroupName="MainNav" Tag="settings"
                                      Style="{StaticResource NavTabStyle}" Checked="Nav_Checked"/>
                     </StackPanel>
@@ -68,6 +70,7 @@
             <Grid Grid.Row="1">
                 <views:IdeasView x:Name="IdeasView" Visibility="Collapsed"/>
                 <views:CompletedView x:Name="CompletedView" Visibility="Collapsed"/>
+                <views:TududiView x:Name="TududiView" Visibility="Collapsed"/>
                 <views:SettingsView x:Name="SettingsView" Visibility="Collapsed"/>
             </Grid>
         </Grid>

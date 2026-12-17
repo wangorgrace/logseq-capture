@@ -8,6 +8,7 @@ namespace LogseqSync.Gui.Views;
 public partial class CompletedView : UserControl
 {
     private Func<LogseqSyncService>? _serviceFactory;
+    private Action? _onWroteToTududi;
     private readonly ObservableCollection<CompletedTaskItem> _tasks = new();
     private bool _autoLoadDone;
     private bool _writeBackInProgress;
@@ -23,8 +24,11 @@ public partial class CompletedView : UserControl
         IsVisibleChanged += OnIsVisibleChanged;
     }
 
-    public void Initialize(Func<LogseqSyncService> serviceFactory) =>
+    public void Initialize(Func<LogseqSyncService> serviceFactory, Action onWroteToTududi)
+    {
         _serviceFactory = serviceFactory ?? throw new ArgumentNullException(nameof(serviceFactory));
+        _onWroteToTududi = onWroteToTududi ?? throw new ArgumentNullException(nameof(onWroteToTududi));
+    }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
@@ -119,6 +123,7 @@ public partial class CompletedView : UserControl
             NoteBox.Text = "";
             SummaryBox.Text = "";
             StatusText.Text = $"已写回：{item.Name}";
+            _onWroteToTududi?.Invoke();
         }
         catch (Exception ex)
         {
