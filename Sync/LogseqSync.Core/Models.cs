@@ -45,3 +45,11 @@ public sealed record SkippedItem(string Identifier, string Reason);
 public sealed record ListCompletedResult(IReadOnlyList<CompletedTaskItem> Tasks, IReadOnlyList<SkippedItem> Skipped);
 
 public sealed record WriteBackResult(string TaskUid, string BlockUuid);
+
+public sealed record ParkedIdea(
+    string Id,
+    string Text,
+    string Source,
+    string? BlockUuid,
+    string? JournalDate,
+    string ParkedAt);

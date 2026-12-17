@@ -331,6 +331,76 @@ public class CommandLineTests
     }
 
     [Fact]
+    public async Task Park_and_list_parked_and_unpark_contract_json()
+    {
+        var dir = TempDir();
+        try
+        {
+            var storePath = Path.Combine(dir, "parked.jsonl");
+            var textFile = Path.Combine(dir, "idea.txt");
+            await File.WriteAllTextAsync(textFile, " 来自 txt\n想法 ", Encoding.UTF8);
+            var logseq = new FakeLogseqClient();
+            logseq.Blocks["b1"] = Block("b1", "idea text");
+            Func<LogseqSyncService> factory = () => new LogseqSyncService(
+                new FakeTududiClient(), logseq, new FakeSyncLock(), () => Today, new ParkedIdeaStore(storePath));
+
+            var parkRun = await RunAsync(["park", "b1"], serviceFactory: factory);
+            Assert.Equal(0, parkRun.ExitCode);
+            Assert.Equal("", parkRun.Stderr);
+            string id;
+            using (var json = JsonDocument.Parse(parkRun.Stdout))
+            {
+                var parked = json.RootElement.GetProperty("parked");
+                id = parked.GetProperty("id").GetString()!;
+                Assert.False(string.IsNullOrWhiteSpace(id));
+                Assert.Equal("idea text", parked.GetProperty("text").GetString());
+                Assert.Equal("logseq", parked.GetProperty("source").GetString());
+                Assert.Equal("b1", parked.GetProperty("blockUuid").GetString());
+                Assert.Equal("2026-12-16", parked.GetProperty("journalDate").GetString());
+                Assert.False(string.IsNullOrWhiteSpace(parked.GetProperty("parkedAt").GetString()));
+            }
+            Assert.Contains(("b1", "tududi-parked", "2026-12-16"), logseq.UpsertedProperties);
+
+            var listRun = await RunAsync(["list-parked"], serviceFactory: factory);
+            Assert.Equal(0, listRun.ExitCode);
+            Assert.Equal("", listRun.Stderr);
+            using (var json = JsonDocument.Parse(listRun.Stdout))
+            {
+                var parked = json.RootElement.GetProperty("parked");
+                Assert.Equal(1, parked.GetArrayLength());
+                Assert.Equal(id, parked[0].GetProperty("id").GetString());
+            }
+
+            var unparkRun = await RunAsync(["unpark", id], serviceFactory: factory);
+            Assert.Equal(0, unparkRun.ExitCode);
+            Assert.Equal("", unparkRun.Stderr);
+            using (var json = JsonDocument.Parse(unparkRun.Stdout))
+            {
+                Assert.True(json.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal(id, json.RootElement.GetProperty("id").GetString());
+            }
+            Assert.Contains(("b1", "tududi-parked"), logseq.RemovedProperties);
+
+            var textParkRun = await RunAsync(
+                ["park", "--text-file", textFile, "--source", "txt"], serviceFactory: factory);
+            Assert.Equal(0, textParkRun.ExitCode);
+            Assert.Equal("", textParkRun.Stderr);
+            using (var json = JsonDocument.Parse(textParkRun.Stdout))
+            {
+                var parked = json.RootElement.GetProperty("parked");
+                Assert.Equal("来自 txt\n想法", parked.GetProperty("text").GetString());
+                Assert.Equal("txt", parked.GetProperty("source").GetString());
+                Assert.Equal(JsonValueKind.Null, parked.GetProperty("blockUuid").ValueKind);
+                Assert.Equal(JsonValueKind.Null, parked.GetProperty("journalDate").ValueKind);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public async Task Missing_required_args_unknown_command_and_service_errors_exit_one_without_stdout()
     {
         var cases = new (string[] Args, Func<LogseqSyncService>? Factory, string? ExpectedMessage)[]

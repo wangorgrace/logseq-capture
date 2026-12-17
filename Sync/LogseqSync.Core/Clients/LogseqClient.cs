@@ -99,6 +99,11 @@ public sealed class LogseqClient : ILogseqClient
         using var doc = await PostAsync("logseq.Editor.upsertBlockProperty", [blockUuid, propertyName, value], ct);
     }
 
+    public async Task RemoveBlockPropertyAsync(string blockUuid, string propertyName, CancellationToken ct = default)
+    {
+        using var doc = await PostAsync("logseq.Editor.removeBlockProperty", [blockUuid, propertyName], ct);
+    }
+
     public async Task<string> InsertChildBlockAsync(string parentBlockUuid, string content, CancellationToken ct = default)
     {
         using var doc = await PostAsync("logseq.Editor.insertBlock", [parentBlockUuid, content, new { sibling = false }], ct);

@@ -10,17 +10,20 @@ public sealed class LogseqSyncService
     private readonly ILogseqClient _logseq;
     private readonly ISyncLock _syncLock;
     private readonly Func<DateOnly> _today;
+    private readonly ParkedIdeaStore _parkedStore;
 
     public LogseqSyncService(
         ITududiClient tududi,
         ILogseqClient logseq,
         ISyncLock syncLock,
-        Func<DateOnly>? today = null)
+        Func<DateOnly>? today = null,
+        ParkedIdeaStore? parkedStore = null)
     {
         _tududi = tududi;
         _logseq = logseq;
         _syncLock = syncLock;
         _today = today ?? (() => DateOnly.FromDateTime(DateTime.Today));
+        _parkedStore = parkedStore ?? new ParkedIdeaStore();
     }
 
     public static DateOnly DefaultIdeasSince(DateOnly today) => today.AddDays(-13);
@@ -39,7 +42,8 @@ public sealed class LogseqSyncService
             {
                 if (string.IsNullOrWhiteSpace(block.Text))
                     continue;
-                if (MarkerProperties.Destinations.Any(name => HasProperty(block, name)))
+                if (MarkerProperties.Destinations.Any(name => HasProperty(block, name)) ||
+                    HasProperty(block, MarkerProperties.Parked))
                     continue;
                 ideas.Add(new IdeaBlock(
                     block.Uuid,
@@ -237,6 +241,61 @@ public sealed class LogseqSyncService
             }
         }
         return created;
+    }
+
+    public async Task<ParkedIdea> ParkAsync(
+        string? blockUuid, string? textOverride, string source = "logseq", CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        var hasBlock = !string.IsNullOrWhiteSpace(blockUuid);
+        LogseqBlock? block = null;
+        if (hasBlock)
+        {
+            block = await EnsureUnprocessedAsync(blockUuid!, ct);
+            if (HasProperty(block, MarkerProperties.Parked))
+                throw new SyncException("该想法已在待考虑中");
+        }
+
+        var text = (string.IsNullOrWhiteSpace(textOverride) ? block?.Text ?? "" : textOverride).Trim();
+        if (text.Length == 0)
+            throw new SyncException("想法内容不能为空");
+
+        var normalizedSource = source?.Trim() ?? "";
+        if (normalizedSource.Length == 0)
+            normalizedSource = hasBlock ? "logseq" : "manual";
+
+        string? journalDate = null;
+        if (hasBlock)
+        {
+            journalDate = block!.JournalDate;
+            await _logseq.UpsertBlockPropertyAsync(
+                blockUuid!, MarkerProperties.Parked, _today().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct);
+        }
+
+        var idea = new ParkedIdea(
+            Guid.NewGuid().ToString("N"),
+            text,
+            normalizedSource,
+            hasBlock ? blockUuid : null,
+            journalDate,
+            DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture));
+        _parkedStore.Append(idea);
+        return idea;
+    }
+
+    public Task<IReadOnlyList<ParkedIdea>> ListParkedAsync(CancellationToken ct = default) =>
+        Task.FromResult(_parkedStore.ReadAll());
+
+    public async Task UnparkAsync(string id, CancellationToken ct = default)
+    {
+        using var lockHandle = await _syncLock.AcquireAsync(ct);
+
+        var record = _parkedStore.ReadAll().FirstOrDefault(i => i.Id == id)
+            ?? throw new SyncException($"找不到待考虑条目：{id}");
+        if (!string.IsNullOrWhiteSpace(record.BlockUuid))
+            await _logseq.RemoveBlockPropertyAsync(record.BlockUuid, MarkerProperties.Parked, ct);
+        _parkedStore.Remove(id);
     }
 
     public async Task<WriteBackResult> WriteBackAsync(

@@ -80,12 +80,14 @@ public sealed class FakeLogseqClient : ILogseqClient
     public List<DateOnly> JournalRequests { get; } = [];
     public List<string> GetBlockCalls { get; } = [];
     public List<(string BlockUuid, string PropertyName, string Value)> UpsertedProperties { get; } = [];
+    public List<(string BlockUuid, string PropertyName)> RemovedProperties { get; } = [];
     public List<(string ParentBlockUuid, string Content, string NewUuid)> InsertedChildren { get; } = [];
 
     public Func<string>? OnGetGraphName { get; set; }
     public Func<string, LogseqBlock?>? OnGetBlock { get; set; }
     public Func<DateOnly, IReadOnlyList<LogseqBlock>>? OnGetJournal { get; set; }
     public Action<string, string, string>? OnUpsertProperty { get; set; }
+    public Action<string, string>? OnRemoveProperty { get; set; }
     public Func<string, string, string>? OnInsertChild { get; set; }
 
     public Task<string> GetCurrentGraphNameAsync(CancellationToken ct = default) =>
@@ -118,6 +120,24 @@ public sealed class FakeLogseqClient : ILogseqClient
             {
                 [propertyName] = value,
             };
+            Blocks[blockUuid] = block with { Properties = props };
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveBlockPropertyAsync(string blockUuid, string propertyName, CancellationToken ct = default)
+    {
+        RemovedProperties.Add((blockUuid, propertyName));
+        if (OnRemoveProperty is not null)
+        {
+            OnRemoveProperty(blockUuid, propertyName);
+            return Task.CompletedTask;
+        }
+        if (Blocks.TryGetValue(blockUuid, out var block))
+        {
+            var props = new Dictionary<string, string>(block.Properties, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in props.Keys.Where(k => string.Equals(k, propertyName, StringComparison.OrdinalIgnoreCase)).ToList())
+                props.Remove(key);
             Blocks[blockUuid] = block with { Properties = props };
         }
         return Task.CompletedTask;

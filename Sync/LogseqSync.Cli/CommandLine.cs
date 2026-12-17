@@ -18,6 +18,9 @@ public static class CommandLine
         "  logseq-sync promote [<blockUuid>] [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT | --note-file PATH] [--parent-task TASK]\n" +
         "  logseq-sync comment [<blockUuid>] --task <taskIdOrUid> [--text-file PATH]\n" +
         "  logseq-sync note [<blockUuid>] [--title TEXT] [--content-file PATH] [--project NAME]\n" +
+        "  logseq-sync park [<blockUuid>] [--text-file PATH] [--source SRC]\n" +
+        "  logseq-sync list-parked\n" +
+        "  logseq-sync unpark <id>\n" +
         "  logseq-sync list-completed\n" +
         "  logseq-sync write-back <taskUid> --summary-file PATH";
 
@@ -103,6 +106,32 @@ public static class CommandLine
                 var note = await serviceFactory().CreateNoteAsync(
                     blockUuid, Opt(options, "--title"), contentOverride, Opt(options, "--project"), ct);
                 return Json(new { note, blockUuid });
+            }
+            case "park":
+            {
+                var blockUuid = OptionalPositional(positionals);
+                Allow(options, "--text-file", "--source");
+                var textOverride = options.TryGetValue("--text-file", out var textFile)
+                    ? ReadFile(textFile)
+                    : null;
+                var source = Opt(options, "--source") ?? (blockUuid is null ? "manual" : "logseq");
+                var parked = await serviceFactory().ParkAsync(blockUuid, textOverride, source, ct);
+                return Json(new { parked });
+            }
+            case "list-parked":
+            {
+                RequirePositionals(positionals, 0);
+                Allow(options);
+                var parked = await serviceFactory().ListParkedAsync(ct);
+                return Json(new { parked });
+            }
+            case "unpark":
+            {
+                RequirePositionals(positionals, 1);
+                Allow(options);
+                var id = positionals[0];
+                await serviceFactory().UnparkAsync(id, ct);
+                return Json(new { ok = true, id });
             }
             case "list-completed":
             {
