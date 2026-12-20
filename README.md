@@ -58,13 +58,20 @@ CLI：`Sync/LogseqSync.Cli/bin/Release/net10.0/logseq-sync.exe`
 
 ```
 logseq-sync.exe list-ideas [--since yyyy-MM-dd] [--until yyyy-MM-dd]
-logseq-sync.exe promote <blockUuid> [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT]
-logseq-sync.exe comment <blockUuid> --task <taskUid> [--text-file PATH]
-logseq-sync.exe note <blockUuid> [--title TEXT] [--content-file PATH] [--project NAME]
+logseq-sync.exe promote [<blockUuid>] [--title TEXT] [--project NAME] [--due yyyy-MM-dd] [--priority low|medium|high] [--note TEXT | --note-file PATH] [--parent-task TASK]
+logseq-sync.exe comment [<blockUuid>] --task <taskUid> [--text-file PATH]
+logseq-sync.exe note [<blockUuid>] [--title TEXT] [--content-file PATH] [--project NAME]
+logseq-sync.exe park [<blockUuid>] [--text-file PATH] [--source SRC]
+logseq-sync.exe list-parked
+logseq-sync.exe unpark <id>
 logseq-sync.exe list-completed
 logseq-sync.exe write-back <taskUid> --summary-file PATH
 ```
 
+`promote`/`comment`/`note`/`park` 的 `blockUuid` 可省略，用于无 Logseq 来源的通用创建/停放（此时 `promote` 需提供 `--title`，`comment` 需提供 `--text-file`，`note` 需提供标题与正文，`park` 需提供 `--text-file`）。`--parent-task TASK` 把新任务创建为指定父任务的子任务（父任务不存在、已完成或已归档时报错且不创建任务）。`--note-file PATH` 从 UTF-8 文件读取多行备注。
+
+待考虑：`park` 把想法写入待考虑存储（Logseq 来源同时写 `tududi-parked` 属性，并从 `list-ideas` 隐藏）；`list-parked` 列出全部待考虑条目；`unpark <id>` 移除指定条目（Logseq 来源同时移除 `tududi-parked` 属性）。待考虑存储位于 `%APPDATA%\LogseqSync\parked-ideas.jsonl`。待考虑块可再次流转（`promote`/`comment`/`note`），但已有 `tududi-task`/`tududi-comment`/`tududi-note` 的已处理块仍会被拒绝。
+
 Claude Code 的项目 skill 位于 `.claude/skills/logseq-tududi-sync/SKILL.md`。
 
-同步状态保存在 Logseq 块属性（`tududi-task`/`tududi-comment`/`tududi-note`/`tududi-summary`）和 tududi 任务备注的来源链接里。
+同步状态保存在 Logseq 块属性（`tududi-task`/`tududi-comment`/`tududi-note`/`tududi-summary`/`tududi-parked`）和 tududi 任务备注的来源链接里。
