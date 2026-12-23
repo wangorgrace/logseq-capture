@@ -63,6 +63,9 @@ public sealed class DesktopWindowManager : IDisposable
             return;
 
         RecoverWindows();
+        // 桌面层宿主不可用时绝不建顶层窗口（会盖住桌面/闪一下），等看门狗下轮重新查找
+        if (!DesktopLayer.IsValidHost(_host))
+            return;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var monitor in Monitors.All())
@@ -81,15 +84,23 @@ public sealed class DesktopWindowManager : IDisposable
                 continue;
             }
 
-            // 按设备名保留窗口；分辨率/位置变化则重建
-            if (window is null || window.Monitor.Bounds != monitor.Bounds)
+            // 按设备名保留窗口；分辨率/位置/DPI 变化则重建
+            if (window is null || window.Monitor.Bounds != monitor.Bounds ||
+                window.DpiScale != DesktopLayer.GetScale(monitor.Bounds))
             {
                 if (window is not null)
                     CloseQuietly(window);
                 window = new DesktopWindow(monitor);
-                _windows[monitor.DeviceName] = window;
+                // 先建句柄并挂进桌面层，挂不上就不 Show，避免无宿主时弹出全屏顶层窗口
+                if (!window.EnsureHandle() || !window.Attach(_host))
+                {
+                    CloseQuietly(window);
+                    continue;
+                }
                 window.Show();
+                // Show 后重新定位/确认 Z 序与层级样式
                 window.Attach(_host);
+                _windows[monitor.DeviceName] = window;
             }
             window.ShowContent(content, _controller.Snapshot, _controller.StatusText);
         }
@@ -110,7 +121,11 @@ public sealed class DesktopWindowManager : IDisposable
         foreach (var (device, window) in _windows.ToArray())
         {
             if (DesktopLayer.IsAttached(window.Handle, _host))
+            {
+                // 每轮看门狗重申 Z 序与位置（Wallpaper Engine/explorer 可能重排子窗口）
+                DesktopLayer.Position(window.Handle, window.Monitor);
                 continue;
+            }
             if (window.Attach(_host))
                 continue;
             _windows.Remove(device);
@@ -127,6 +142,13 @@ public sealed class DesktopWindowManager : IDisposable
         catch
         {
             // 窗口可能已被 explorer 重启销毁
+        }
+        try
+        {
+            window.Dispose();
+        }
+        catch
+        {
         }
     }
 

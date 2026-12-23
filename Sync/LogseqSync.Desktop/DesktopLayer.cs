@@ -5,11 +5,18 @@ namespace LogseqSync.Desktop;
 internal static class DesktopLayer
 {
     private const uint WallpaperHostMessage = 0x052C;
+    private const int GWL_STYLE = -16;
     private const int GWL_EXSTYLE = -20;
+    private const int WS_CHILD = 0x40000000;
+    private const int WS_CLIPSIBLINGS = 0x04000000;
+    private const int WS_POPUP = unchecked((int)0x80000000);
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_LAYERED = 0x00080000;
+    private const uint LWA_ALPHA = 0x00000002;
     private static readonly IntPtr HwndBottom = new(1);
     private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private static readonly IntPtr MonitorDefaultToNearest = new(2);
     private const int MdtEffectiveDpi = 0;
@@ -31,13 +38,32 @@ internal static class DesktopLayer
             }
             return true;
         }, IntPtr.Zero);
-        var host = defViewParent == IntPtr.Zero
-            ? IntPtr.Zero
-            : FindWindowEx(IntPtr.Zero, defViewParent, "WorkerW", null);
+        if (defViewParent == IntPtr.Zero)
+            return IntPtr.Zero;
+        // 只接受可见且铺满主屏的 WorkerW：explorer 还有 135x37 的隐藏流式 WorkerW，挂上去窗口永远不可见
+        var host = IntPtr.Zero;
+        var after = defViewParent;
+        while (true)
+        {
+            var candidate = FindWindowEx(IntPtr.Zero, after, "WorkerW", null);
+            if (candidate == IntPtr.Zero)
+                break;
+            if (IsWindowVisible(candidate) && CoversPrimaryScreen(candidate))
+            {
+                host = candidate;
+                break;
+            }
+            after = candidate;
+        }
         if (host == IntPtr.Zero && FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
             host = progman;
         return host;
     }
+
+    private static bool CoversPrimaryScreen(IntPtr windowHandle) =>
+        GetWindowRect(windowHandle, out var rect) &&
+        rect.Left <= 0 && rect.Top <= 0 &&
+        rect.Right >= GetSystemMetrics(0) && rect.Bottom >= GetSystemMetrics(1);
 
     public static bool IsValidHost(IntPtr host) => host != IntPtr.Zero && IsWindow(host);
 
@@ -50,17 +76,35 @@ internal static class DesktopLayer
         var previousParent = SetParent(windowHandle, host);
         if (previousParent == IntPtr.Zero && Marshal.GetLastPInvokeError() != 0)
             return false;
-        // shortcut: 未加 WS_CHILD（WPF 在 HwndSource 建好后改 WS_CHILD 易黑屏），保持屏幕坐标定位同样落在桌面层；Task 6 手工核对显示效果
+        // Win11 的 Progman/WorkerW 没有重定向表面：普通子窗口不会被合成，需 WS_CHILD + WS_EX_LAYERED 才有自己的表面显示
+        SetWindowLong(windowHandle, GWL_STYLE,
+            (GetWindowLong(windowHandle, GWL_STYLE) | WS_CHILD | WS_CLIPSIBLINGS) & ~WS_POPUP);
         SetWindowLong(windowHandle, GWL_EXSTYLE,
-            GetWindowLong(windowHandle, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-        return Position(windowHandle, monitor);
+            GetWindowLong(windowHandle, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(windowHandle, 0, 255, LWA_ALPHA);
+        return PositionWith(windowHandle, monitor, SWP_FRAMECHANGED);
     }
 
     public static bool Position(IntPtr windowHandle, DesktopMonitor monitor) =>
-        SetWindowPos(windowHandle, HwndBottom, monitor.Bounds.X, monitor.Bounds.Y,
-            monitor.Bounds.Width, monitor.Bounds.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        PositionWith(windowHandle, monitor, 0);
 
-    // 不加 WS_CHILD 时 GetParent 返回 0，真实挂接关系要用 GetAncestor(GA_PARENT) 判断（实测已核对）
+    private static bool PositionWith(IntPtr windowHandle, DesktopMonitor monitor, uint extraFlags) =>
+        SetWindowPos(windowHandle, InsertAfter(windowHandle), monitor.Bounds.X, monitor.Bounds.Y,
+            monitor.Bounds.Width, monitor.Bounds.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW | extraFlags);
+
+    // Progman 同时承载图标（SHELLDLL_DefView）与 Wallpaper Engine 的动态壁纸 WorkerW：
+    // 插到 DefView 正后方才是壁纸之上、图标之下；HWND_BOTTOM 会被壁纸盖住。
+    // 独立 WorkerW 宿主（经典桌面层）里没有 DefView，放到宿主最前即可。
+    private static IntPtr InsertAfter(IntPtr windowHandle)
+    {
+        var host = GetAncestor(windowHandle, GA_PARENT);
+        if (host == IntPtr.Zero)
+            return HwndBottom;
+        var defView = FindWindowEx(host, IntPtr.Zero, "SHELLDLL_DefView", null);
+        return defView != IntPtr.Zero ? defView : IntPtr.Zero; // HWND_TOP
+    }
+
+    // 子窗口挂接关系用 GetAncestor(GA_PARENT) 判断
     public static bool IsAttached(IntPtr windowHandle, IntPtr host) =>
         host != IntPtr.Zero && IsWindow(host) && GetAncestor(windowHandle, GA_PARENT) == host && IsWindowVisible(windowHandle);
 
@@ -109,6 +153,9 @@ internal static class DesktopLayer
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr windowHandle, int index, int value);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr windowHandle, uint colorKey, byte alpha, uint flags);
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr windowHandle, IntPtr after,
         int x, int y, int width, int height, uint flags);
@@ -121,6 +168,12 @@ internal static class DesktopLayer
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr windowHandle, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr windowHandle, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromRect(ref NativeRect rect, IntPtr flags);

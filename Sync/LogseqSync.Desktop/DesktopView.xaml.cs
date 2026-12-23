@@ -3,17 +3,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 using LogseqSync.Core;
 using Panel = System.Windows.Controls.Panel;
 using Brush = System.Windows.Media.Brush;
 using Orientation = System.Windows.Controls.Orientation;
+using UserControl = System.Windows.Controls.UserControl;
 
 namespace LogseqSync.Desktop;
 
-internal partial class DesktopWindow : Window
+internal partial class DesktopView : UserControl
 {
     private static readonly string[] Weekdays = ["一", "二", "三", "四", "五", "六", "日"];
     private const double IconReserve = 160;
@@ -21,47 +19,14 @@ internal partial class DesktopWindow : Window
 
     public DesktopMonitor Monitor { get; }
 
-    private IntPtr _hwnd;
-
-    internal DesktopWindow(DesktopMonitor monitor)
+    internal DesktopView(DesktopMonitor monitor)
     {
         Monitor = monitor;
         InitializeComponent();
-        // WPF 以 DIP 定位：按目标显示器缩放把物理像素屏面积换算成 DIP，Loaded 后 Attach 再用物理像素精确覆盖
+        // 根布局按该屏 DPI 的 DIP 尺寸定宽高，避免 ElementHost 按物理像素拉伸后内容溢出
         var scale = DesktopLayer.GetScale(monitor.Bounds);
-        Left = monitor.Bounds.X / scale;
-        Top = monitor.Bounds.Y / scale;
-        Width = monitor.Bounds.Width / scale;
-        Height = monitor.Bounds.Height / scale;
-        Loaded += OnLoaded;
-        DpiChanged += (_, _) => Reposition();
-        Closed += (_, _) => _hwnd = IntPtr.Zero;
-    }
-
-    internal IntPtr Handle => _hwnd;
-
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        _hwnd = new WindowInteropHelper(this).Handle;
-    }
-
-    internal bool Attach(IntPtr host)
-    {
-        if (_hwnd == IntPtr.Zero)
-            _hwnd = new WindowInteropHelper(this).Handle;
-        return _hwnd != IntPtr.Zero && DesktopLayer.Attach(_hwnd, Monitor, host);
-    }
-
-    private void Reposition()
-    {
-        if (_hwnd == IntPtr.Zero || Dispatcher.HasShutdownStarted)
-            return;
-        // WPF 处理完 WM_DPICHANGED 后，再按物理像素重新铺满该屏
-        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
-        {
-            if (_hwnd != IntPtr.Zero)
-                DesktopLayer.Position(_hwnd, Monitor);
-        }));
+        Root.Width = monitor.Bounds.Width / scale;
+        Root.Height = monitor.Bounds.Height / scale;
     }
 
     internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText)
@@ -168,7 +133,7 @@ internal partial class DesktopWindow : Window
 
     private Panel Both(DesktopSnapshot snapshot)
     {
-        var available = ActualWidth > 0 ? ActualWidth - IconReserve - RightReserve : Monitor.Bounds.Width;
+        var available = Root.ActualWidth > 0 ? Root.ActualWidth - IconReserve - RightReserve : Monitor.Bounds.Width;
         var total = Math.Min(1400, Math.Max(640, available));
         var todayWidth = Math.Round(total / 3.0);
         var cellWidth = Math.Round((total - todayWidth - 32) / 2.0);
