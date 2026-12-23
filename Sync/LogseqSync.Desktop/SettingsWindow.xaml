@@ -1,0 +1,39 @@
+<Window x:Class="LogseqSync.Desktop.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="tududi 桌面视图设置"
+        Width="640" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource CanvasBrush}"
+        Foreground="{StaticResource InkBrush}">
+    <StackPanel Margin="24">
+        <TextBlock Text="显示器显示内容" Style="{StaticResource PageTitleStyle}"/>
+        <TextBlock Text="为每块显示器选择桌面视图中显示的内容，修改后立即生效。"
+                   Style="{StaticResource PageSubtitleStyle}" Margin="0,6,0,16"/>
+        <ItemsControl x:Name="MonitorItems">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Background="{StaticResource Surface1Brush}" BorderBrush="{StaticResource HairlineBrush}"
+                            BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleStyle}"/>
+                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" Width="190" Style="{StaticResource LinearComboBoxStyle}"
+                                      ItemsSource="{Binding Options}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Value"
+                                      Loaded="Combo_Loaded" SelectionChanged="Combo_SelectionChanged"/>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="关闭此窗口后程序继续在托盘运行，桌面视图保持显示。"
+                   Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"/>
+    </StackPanel>
+</Window>
