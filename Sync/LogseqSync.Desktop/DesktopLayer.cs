@@ -39,9 +39,11 @@ internal static class DesktopLayer
         return host;
     }
 
+    public static bool IsValidHost(IntPtr host) => host != IntPtr.Zero && IsWindow(host);
+
     public static bool Attach(IntPtr windowHandle, DesktopMonitor monitor, IntPtr host)
     {
-        if (host == IntPtr.Zero)
+        if (host == IntPtr.Zero || !IsWindow(windowHandle))
             return false;
         // SetParent 返回旧父窗口：无 owner 的新窗口返回 NULL，不能当失败；失败时 GetLastError 非 0
         Marshal.SetLastPInvokeError(0);

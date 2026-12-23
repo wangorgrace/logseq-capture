@@ -7,22 +7,24 @@ public sealed class TrayApplication : IDisposable
 {
     private readonly DesktopController _controller;
     private readonly DesktopSettingsStore _settingsStore;
+    private readonly Action _exit;
     private readonly ContextMenuStrip _menu;
     private readonly NotifyIcon _tray;
     private SettingsWindow? _settingsWindow;
     private bool _disposed;
 
-    public TrayApplication(DesktopController controller, DesktopSettingsStore settingsStore)
+    public TrayApplication(DesktopController controller, DesktopSettingsStore settingsStore, Action exit)
     {
         _controller = controller;
         _settingsStore = settingsStore;
+        _exit = exit;
 
         _menu = new ContextMenuStrip();
-        _menu.Items.Add("打开设置", null, (_, _) => OpenSettings());
-        _menu.Items.Add("立即刷新", null, (_, _) => _ = _controller.RefreshNowAsync());
+        _menu.Items.Add("打开设置", null, (_, _) => Guard(OpenSettings));
+        _menu.Items.Add("立即刷新", null, (_, _) => Guard(() => _ = _controller.RefreshNowAsync()));
         _menu.Items.Add(CreateStartupItem());
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add("退出", null, (_, _) => Exit());
+        _menu.Items.Add("退出", null, (_, _) => Guard(Exit));
 
         _tray = new NotifyIcon
         {
@@ -39,15 +41,21 @@ public sealed class TrayApplication : IDisposable
             return;
         _disposed = true;
 
-        if (_settingsWindow is not null)
+        try
         {
-            _settingsWindow.AllowClose();
-            _settingsWindow.Close();
-            _settingsWindow = null;
+            if (_settingsWindow is not null)
+            {
+                _settingsWindow.AllowClose();
+                _settingsWindow.Close();
+                _settingsWindow = null;
+            }
         }
-        _tray.Visible = false;
-        _tray.Dispose();
-        _menu.Dispose();
+        finally
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _menu.Dispose();
+        }
     }
 
     private ToolStripMenuItem CreateStartupItem()
@@ -63,7 +71,7 @@ public sealed class TrayApplication : IDisposable
         }
 
         var item = new ToolStripMenuItem("开机启动") { CheckOnClick = true, Checked = enabled };
-        item.Click += (_, _) =>
+        item.Click += (_, _) => Guard(() =>
         {
             try
             {
@@ -73,8 +81,20 @@ public sealed class TrayApplication : IDisposable
             {
                 item.Checked = !item.Checked;
             }
-        };
+        });
         return item;
+    }
+
+    private static void Guard(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch
+        {
+            // 托盘事件异常不能崩 UI 线程
+        }
     }
 
     private void OpenSettings()
@@ -89,9 +109,5 @@ public sealed class TrayApplication : IDisposable
         _settingsWindow.Activate();
     }
 
-    private void Exit()
-    {
-        Dispose();
-        System.Windows.Application.Current.Shutdown();
-    }
+    private void Exit() => _exit();
 }

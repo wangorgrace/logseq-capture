@@ -38,10 +38,18 @@ internal partial class DesktopWindow : Window
         Closed += (_, _) => _hwnd = IntPtr.Zero;
     }
 
+    internal IntPtr Handle => _hwnd;
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _hwnd = new WindowInteropHelper(this).Handle;
-        DesktopLayer.Attach(_hwnd, Monitor, DesktopLayer.FindHost());
+    }
+
+    internal bool Attach(IntPtr host)
+    {
+        if (_hwnd == IntPtr.Zero)
+            _hwnd = new WindowInteropHelper(this).Handle;
+        return _hwnd != IntPtr.Zero && DesktopLayer.Attach(_hwnd, Monitor, host);
     }
 
     private void Reposition()

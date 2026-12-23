@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Threading;
 using LogseqSync.Core;
+using Microsoft.Win32;
 
 namespace LogseqSync.Desktop;
 
@@ -7,13 +9,21 @@ public sealed class DesktopWindowManager : IDisposable
 {
     private readonly DesktopController _controller;
     private readonly Dictionary<string, DesktopWindow> _windows = new();
+    private readonly DispatcherTimer _watchdog = new() { Interval = TimeSpan.FromSeconds(5) };
+    private IntPtr _host;
     private bool _disposed;
 
-    public DesktopWindowManager(DesktopController controller) => _controller = controller;
+    public DesktopWindowManager(DesktopController controller)
+    {
+        _controller = controller;
+        _watchdog.Tick += (_, _) => SafeRefresh();
+    }
 
     public void Start()
     {
-        Refresh();
+        _watchdog.Start();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SafeRefresh();
         _controller.Changed += OnChanged;
     }
 
@@ -21,13 +31,38 @@ public sealed class DesktopWindowManager : IDisposable
     {
         if (_disposed)
             return;
-        System.Windows.Application.Current.Dispatcher.Invoke(Refresh);
+        try
+        {
+            System.Windows.Application.Current?.Dispatcher.Invoke(SafeRefresh);
+        }
+        catch
+        {
+            // Dispatcher 可能在退出过程中已关闭
+        }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => OnChanged();
+
+    private void SafeRefresh()
+    {
+        if (_disposed)
+            return;
+        try
+        {
+            Refresh();
+        }
+        catch
+        {
+            // 系统事件/看门狗回调不能让 UI 线程崩溃，下一个周期重试
+        }
     }
 
     public void Refresh()
     {
         if (_disposed)
             return;
+
+        RecoverWindows();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var monitor in Monitors.All())
@@ -41,7 +76,7 @@ public sealed class DesktopWindowManager : IDisposable
                 if (window is not null)
                 {
                     _windows.Remove(monitor.DeviceName);
-                    window.Close();
+                    CloseQuietly(window);
                 }
                 continue;
             }
@@ -49,10 +84,12 @@ public sealed class DesktopWindowManager : IDisposable
             // 按设备名保留窗口；分辨率/位置变化则重建
             if (window is null || window.Monitor.Bounds != monitor.Bounds)
             {
-                window?.Close();
+                if (window is not null)
+                    CloseQuietly(window);
                 window = new DesktopWindow(monitor);
                 _windows[monitor.DeviceName] = window;
                 window.Show();
+                window.Attach(_host);
             }
             window.ShowContent(content, _controller.Snapshot, _controller.StatusText);
         }
@@ -60,7 +97,36 @@ public sealed class DesktopWindowManager : IDisposable
         foreach (var stale in _windows.Where(pair => !seen.Contains(pair.Key)).ToArray())
         {
             _windows.Remove(stale.Key);
-            stale.Value.Close();
+            CloseQuietly(stale.Value);
+        }
+    }
+
+    // 看门狗：host 失效则重新查找；窗口未挂载则重挂，挂不上就移除并在本轮按屏重建
+    private void RecoverWindows()
+    {
+        if (!DesktopLayer.IsValidHost(_host))
+            _host = DesktopLayer.FindHost();
+
+        foreach (var (device, window) in _windows.ToArray())
+        {
+            if (DesktopLayer.IsAttached(window.Handle, _host))
+                continue;
+            if (window.Attach(_host))
+                continue;
+            _windows.Remove(device);
+            CloseQuietly(window);
+        }
+    }
+
+    private static void CloseQuietly(DesktopWindow window)
+    {
+        try
+        {
+            window.Close();
+        }
+        catch
+        {
+            // 窗口可能已被 explorer 重启销毁
         }
     }
 
@@ -69,9 +135,11 @@ public sealed class DesktopWindowManager : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _watchdog.Stop();
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _controller.Changed -= OnChanged;
         foreach (var window in _windows.Values)
-            window.Close();
+            CloseQuietly(window);
         _windows.Clear();
     }
 }

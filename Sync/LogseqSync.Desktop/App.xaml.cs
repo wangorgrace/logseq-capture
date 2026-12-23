@@ -26,22 +26,67 @@ public partial class App : System.Windows.Application
         var settingsStore = new DesktopSettingsStore();
         _controller = new DesktopController(new ConfigStore(), settingsStore);
         _windowManager = new DesktopWindowManager(_controller);
-        _tray = new TrayApplication(_controller, settingsStore);
+        _tray = new TrayApplication(_controller, settingsStore, ExitApplication);
         _controller.Start();
         _windowManager.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _windowManager?.Dispose();
-        _tray?.Dispose();
-        _controller?.Dispose();
+        Cleanup();
         if (_mutex is not null)
         {
-            _mutex.ReleaseMutex();
-            _mutex.Dispose();
+            try
+            {
+                _mutex.ReleaseMutex();
+            }
+            catch
+            {
+                // 继续释放，避免退出卡住
+            }
+            try
+            {
+                _mutex.Dispose();
+            }
+            catch
+            {
+            }
             _mutex = null;
         }
         base.OnExit(e);
+    }
+
+    private void ExitApplication()
+    {
+        Cleanup();
+        System.Windows.Application.Current?.Shutdown();
+    }
+
+    private void Cleanup()
+    {
+        try
+        {
+            _windowManager?.Dispose();
+        }
+        catch
+        {
+        }
+        _windowManager = null;
+        try
+        {
+            _controller?.Dispose();
+        }
+        catch
+        {
+        }
+        _controller = null;
+        try
+        {
+            _tray?.Dispose();
+        }
+        catch
+        {
+        }
+        _tray = null;
     }
 }
