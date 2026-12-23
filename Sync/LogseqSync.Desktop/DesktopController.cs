@@ -49,7 +49,7 @@ public sealed class DesktopController : IDisposable
                 config = _configStore.Load();
                 config.ValidateTududi();
             }
-            catch (SyncException)
+            catch (Exception)
             {
                 StatusText = DesktopStatusText.MissingConfig;
                 return;
@@ -63,7 +63,7 @@ public sealed class DesktopController : IDisposable
                 StatusText = null;
                 _lastSuccess = DateTime.Now;
             }
-            catch (Exception ex) when (ex is SyncException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
+            catch (Exception)
             {
                 StatusText = DesktopStatusText.Offline(_lastSuccess);
             }
@@ -72,11 +72,23 @@ public sealed class DesktopController : IDisposable
         {
             _refreshing = false;
             if (!_disposed)
-                Changed?.Invoke();
+                RaiseChanged();
         }
     }
 
-    public void ReloadSettings() => Changed?.Invoke();
+    public void ReloadSettings() => RaiseChanged();
+
+    private void RaiseChanged()
+    {
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch
+        {
+            // 订阅方（桌面窗口）出错不能影响轮询和状态更新
+        }
+    }
 
     public DesktopContent ContentFor(DesktopMonitor monitor) =>
         DesktopSettingsStore.EffectiveContent(_settingsStore.Load(), monitor.DeviceName, monitor.IsPrimary);
