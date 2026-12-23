@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using LogseqSync.Core;
 using Panel = System.Windows.Controls.Panel;
 using Brush = System.Windows.Media.Brush;
@@ -20,22 +21,39 @@ internal partial class DesktopWindow : Window
 
     public DesktopMonitor Monitor { get; }
 
+    private IntPtr _hwnd;
+
     internal DesktopWindow(DesktopMonitor monitor)
     {
         Monitor = monitor;
         InitializeComponent();
-        // WPF 用 DIP，这里先按物理像素近似占位；Loaded 后 Attach 用物理像素精确定位
-        Left = monitor.Bounds.X;
-        Top = monitor.Bounds.Y;
-        Width = monitor.Bounds.Width;
-        Height = monitor.Bounds.Height;
+        // WPF 以 DIP 定位：按目标显示器缩放把物理像素屏面积换算成 DIP，Loaded 后 Attach 再用物理像素精确覆盖
+        var scale = DesktopLayer.GetScale(monitor.Bounds);
+        Left = monitor.Bounds.X / scale;
+        Top = monitor.Bounds.Y / scale;
+        Width = monitor.Bounds.Width / scale;
+        Height = monitor.Bounds.Height / scale;
         Loaded += OnLoaded;
+        DpiChanged += (_, _) => Reposition();
+        Closed += (_, _) => _hwnd = IntPtr.Zero;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        DesktopLayer.Attach(hwnd, Monitor, DesktopLayer.FindHost());
+        _hwnd = new WindowInteropHelper(this).Handle;
+        DesktopLayer.Attach(_hwnd, Monitor, DesktopLayer.FindHost());
+    }
+
+    private void Reposition()
+    {
+        if (_hwnd == IntPtr.Zero || Dispatcher.HasShutdownStarted)
+            return;
+        // WPF 处理完 WM_DPICHANGED 后，再按物理像素重新铺满该屏
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        {
+            if (_hwnd != IntPtr.Zero)
+                DesktopLayer.Position(_hwnd, Monitor);
+        }));
     }
 
     internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText)
