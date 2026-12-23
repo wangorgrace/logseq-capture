@@ -11,14 +11,19 @@ public sealed class SyncConfig
 
     public void Validate()
     {
-        if (!IsHttpUrl(TududiUrl))
-            throw new SyncException("tududiUrl 必须是绝对的 http/https 地址");
+        ValidateTududi();
         if (!IsHttpUrl(LogseqApiUrl))
             throw new SyncException("logseqApiUrl 必须是绝对的 http/https 地址");
-        if (string.IsNullOrWhiteSpace(TududiApiToken))
-            throw new SyncException("tududiApiToken 不能为空");
         if (string.IsNullOrWhiteSpace(LogseqApiToken))
             throw new SyncException("logseqApiToken 不能为空");
+    }
+
+    public void ValidateTududi()
+    {
+        if (!IsHttpUrl(TududiUrl))
+            throw new SyncException("tududiUrl 必须是绝对的 http/https 地址");
+        if (string.IsNullOrWhiteSpace(TududiApiToken))
+            throw new SyncException("tududiApiToken 不能为空");
     }
 
     private static bool IsHttpUrl(string? value) =>

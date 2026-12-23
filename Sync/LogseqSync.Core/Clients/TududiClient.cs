@@ -16,7 +16,7 @@ public sealed class TududiClient : ITududiClient
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(config);
-        config.Validate();
+        config.ValidateTududi();
         _http = http;
         _baseUrl = config.TududiUrl.TrimEnd('/');
         _token = config.TududiApiToken;

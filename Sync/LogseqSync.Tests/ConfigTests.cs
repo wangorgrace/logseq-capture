@@ -89,4 +89,12 @@ public class ConfigTests
         Assert.Throws<SyncException>(() => new SyncConfig { TududiUrl = "not a url", TududiApiToken = "a", LogseqApiToken = "b" }.Validate());
         Assert.Throws<SyncException>(() => new SyncConfig { LogseqApiUrl = "ftp://example.com", TududiApiToken = "a", LogseqApiToken = "b" }.Validate());
     }
+
+    [Fact]
+    public void ValidateTududi_only_requires_tududi_fields()
+    {
+        new SyncConfig { TududiUrl = "http://localhost:3002", TududiApiToken = "t" }.ValidateTududi();
+        Assert.Throws<SyncException>(() => new SyncConfig { TududiUrl = "not a url", TududiApiToken = "t" }.ValidateTududi());
+        Assert.Throws<SyncException>(() => new SyncConfig { TududiUrl = "http://localhost:3002", TududiApiToken = " " }.ValidateTududi());
+    }
 }
