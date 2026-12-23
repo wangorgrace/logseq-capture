@@ -258,4 +258,53 @@ public class TududiClientTests
         Assert.DoesNotContain("test-token", htmlEx.Message);
         Assert.DoesNotContain("   at ", htmlEx.Message);
     }
+
+    [Fact]
+    public async Task ListTasks_parses_due_date_priority_and_tags()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.OK, """
+            {"tasks":[
+              {"uid":"t1","id":1,"name":"Submit report","note":"","status":0,
+               "priority":2,"due_date":"2026-12-23","tags":[{"name":"urgent"},{"name":"work"}]},
+              {"uid":"t2","id":2,"name":"Plan","status":6,"priority":"medium","tags":[]},
+              {"uid":"t3","id":3,"name":"Old","status":1,"priority":0}
+            ]}
+            """);
+
+        var tasks = await client.ListTasksAsync();
+
+        Assert.Equal(new DateOnly(2026, 12, 23), tasks[0].DueDate);
+        Assert.Equal("high", tasks[0].Priority);
+        Assert.Equal(["urgent", "work"], tasks[0].Tags);
+        Assert.Equal("pending", tasks[0].Status);
+        Assert.Null(tasks[1].DueDate);
+        Assert.Equal("medium", tasks[1].Priority);
+        Assert.Null(tasks[1].Tags);
+        Assert.Equal("planned", tasks[1].Status);
+        Assert.Equal("low", tasks[2].Priority);
+        Assert.Null(tasks[2].DueDate);
+        Assert.Null(tasks[2].Tags);
+    }
+
+    [Fact]
+    public async Task ListTasks_handles_malformed_due_date_priority_and_string_tags()
+    {
+        var (client, handler) = Create();
+        handler.Respond(HttpStatusCode.OK, """
+            {"tasks":[
+              {"uid":"t1","id":1,"name":"A","status":0,"due_date":"not-a-date","priority":" HIGH ","tags":["Urgent","","work"]},
+              {"uid":"t2","id":2,"name":"B","status":0,"due_date":"2026-12-23T10:00:00Z","priority":null,"tags":"oops"}
+            ]}
+            """);
+
+        var tasks = await client.ListTasksAsync();
+
+        Assert.Null(tasks[0].DueDate);
+        Assert.Equal("high", tasks[0].Priority);
+        Assert.Equal(["Urgent", "work"], tasks[0].Tags);
+        Assert.Equal(new DateOnly(2026, 12, 23), tasks[1].DueDate);
+        Assert.Equal("low", tasks[1].Priority);
+        Assert.Null(tasks[1].Tags);
+    }
 }

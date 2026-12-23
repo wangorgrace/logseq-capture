@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -189,7 +190,46 @@ public sealed class TududiClient : ITududiClient
                  project.TryGetProperty("id", out var prid) && prid.ValueKind == JsonValueKind.Number && prid.TryGetInt32(out var pr))
             projectId = pr;
 
-        return new TududiTask(uid, id, name, note, status, projectId);
+        return new TududiTask(uid, id, name, note, status, projectId,
+            ParseDueDate(e), ParsePriority(e), ParseTags(e));
+    }
+
+    private static DateOnly? ParseDueDate(JsonElement e) =>
+        e.TryGetProperty("due_date", out var d) && d.ValueKind == JsonValueKind.String &&
+        d.GetString() is { Length: >= 10 } text &&
+        DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+    private static string ParsePriority(JsonElement e)
+    {
+        if (!e.TryGetProperty("priority", out var p))
+            return "low";
+        if (p.ValueKind == JsonValueKind.Number)
+            return p.TryGetInt32(out var n) ? n switch { 1 => "medium", 2 => "high", _ => "low" } : "low";
+        if (p.ValueKind == JsonValueKind.String)
+        {
+            var value = p.GetString()!.Trim().ToLowerInvariant();
+            return value is "low" or "medium" or "high" ? value : "low";
+        }
+        return "low";
+    }
+
+    private static IReadOnlyList<string>? ParseTags(JsonElement e)
+    {
+        if (!e.TryGetProperty("tags", out var tags) || tags.ValueKind != JsonValueKind.Array)
+            return null;
+        var names = new List<string>();
+        foreach (var tag in tags.EnumerateArray())
+        {
+            string? name = tag.ValueKind == JsonValueKind.String ? tag.GetString()
+                : tag.ValueKind == JsonValueKind.Object && tag.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+                    ? n.GetString()
+                    : null;
+            if (!string.IsNullOrWhiteSpace(name))
+                names.Add(name.Trim());
+        }
+        return names.Count > 0 ? names : null;
     }
 
     // Real tududi returns numeric statuses (0 not_started … 6 planned); tests/fixtures may use strings.
