@@ -66,4 +66,68 @@ public class DesktopSettingsTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Card_style_defaults_exist_and_roundtrip_through_json()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "logseqsync-desktop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "desktop.json");
+        try
+        {
+            var store = new DesktopSettingsStore(path);
+            var defaults = new DesktopSettings();
+            Assert.Equal(80, defaults.Cards.OpacityPercent);
+            Assert.Equal("#2E5A88", defaults.Cards.TodayColor);
+            Assert.Equal("#A3383C", defaults.Cards.DoNowColor);
+            Assert.Equal("#5B4B9A", defaults.Cards.ScheduleColor);
+            Assert.Equal("#99652A", defaults.Cards.DelegateColor);
+            Assert.Equal("#4A5568", defaults.Cards.EliminateColor);
+
+            var settings = new DesktopSettings();
+            settings.Cards.OpacityPercent = 55;
+            settings.Cards.TodayColor = "#ff8800";
+            store.Save(settings);
+
+            var json = File.ReadAllText(path);
+            Assert.Contains("\"cards\"", json);
+            Assert.Contains("\"opacityPercent\"", json);
+            var loaded = store.Load();
+            Assert.Equal(55, loaded.Cards.OpacityPercent);
+            Assert.Equal("#FF8800", loaded.Cards.TodayColor);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Card_style_load_clamps_opacity_and_falls_back_for_bad_colors()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "logseqsync-desktop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "desktop.json");
+        try
+        {
+            var store = new DesktopSettingsStore(path);
+            File.WriteAllText(path, """{"cards":{"opacityPercent":999,"todayColor":"red","doNowColor":"#12345","scheduleColor":"#abcdef","delegateColor":null,"eliminateColor":"#ABCDEF"}}""");
+
+            var cards = store.Load().Cards;
+
+            Assert.Equal(100, cards.OpacityPercent);
+            Assert.Equal(CardStyle.DefaultTodayColor, cards.TodayColor);
+            Assert.Equal(CardStyle.DefaultDoNowColor, cards.DoNowColor);
+            Assert.Equal("#ABCDEF", cards.ScheduleColor);
+            Assert.Equal(CardStyle.DefaultDelegateColor, cards.DelegateColor);
+            Assert.Equal("#ABCDEF", cards.EliminateColor);
+
+            File.WriteAllText(path, """{"cards":null}""");
+            Assert.Equal(80, store.Load().Cards.OpacityPercent);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using LogseqSync.Core;
@@ -22,7 +23,6 @@ internal sealed class DesktopWindow : Form
     private static readonly Color InkMuted = Color.FromArgb(0xD0, 0xD6, 0xE0);
     private static readonly Color InkSubtle = Color.FromArgb(0x8A, 0x8F, 0x98);
     private static readonly Color InkTertiary = Color.FromArgb(0x62, 0x66, 0x6D);
-    private static readonly Color PrimaryHover = Color.FromArgb(0x82, 0x8F, 0xFF);
     private static readonly string[] Weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 
     private const float IconReserve = 160;
@@ -35,6 +35,13 @@ internal sealed class DesktopWindow : Form
     private DesktopSnapshot? _snapshot;
     private string? _statusText;
     private bool _hasContent;
+    private string _styleKey = "";
+    private byte _alpha = 204;
+    private Color _todayColor = Color.FromArgb(0x2E, 0x5A, 0x88);
+    private Color _doNowColor = Color.FromArgb(0xA3, 0x38, 0x3C);
+    private Color _scheduleColor = Color.FromArgb(0x5B, 0x4B, 0x9A);
+    private Color _delegateColor = Color.FromArgb(0x99, 0x65, 0x2A);
+    private Color _eliminateColor = Color.FromArgb(0x4A, 0x55, 0x68);
     private readonly List<(RectangleF Rect, float RadiusDip)> _areas = new();
 
     public DesktopMonitor Monitor { get; }
@@ -59,16 +66,54 @@ internal sealed class DesktopWindow : Form
 
     internal bool Attach(IntPtr host) => DesktopLayer.Attach(Handle, Monitor, host);
 
-    internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText)
+    internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText, CardStyle style)
     {
-        if (_hasContent && content == _content && ReferenceEquals(snapshot, _snapshot) && statusText == _statusText)
+        var styleChanged = ApplyStyle(style);
+        if (!styleChanged && _hasContent && content == _content && ReferenceEquals(snapshot, _snapshot) &&
+            statusText == _statusText)
+        {
+            if (IsHandleCreated)
+                DesktopLayer.SetOpacity(Handle, _alpha);
             return;
+        }
         _content = content;
         _snapshot = snapshot;
         _statusText = statusText;
         _hasContent = true;
         if (IsHandleCreated)
+        {
+            DesktopLayer.SetOpacity(Handle, _alpha);
             Invalidate();
+        }
+    }
+
+    private bool ApplyStyle(CardStyle style)
+    {
+        var opacity = CardStyle.NormalizeOpacity(style.OpacityPercent);
+        var today = ParseColor(style.TodayColor, _todayColor);
+        var doNow = ParseColor(style.DoNowColor, _doNowColor);
+        var schedule = ParseColor(style.ScheduleColor, _scheduleColor);
+        var delegateColor = ParseColor(style.DelegateColor, _delegateColor);
+        var eliminate = ParseColor(style.EliminateColor, _eliminateColor);
+        var key = $"{opacity}|{today.ToArgb():X8}|{doNow.ToArgb():X8}|{schedule.ToArgb():X8}|{delegateColor.ToArgb():X8}|{eliminate.ToArgb():X8}";
+        if (key == _styleKey)
+            return false;
+        _styleKey = key;
+        _alpha = (byte)Math.Round(opacity * 255 / 100.0);
+        _todayColor = today;
+        _doNowColor = doNow;
+        _scheduleColor = schedule;
+        _delegateColor = delegateColor;
+        _eliminateColor = eliminate;
+        return true;
+    }
+
+    private static Color ParseColor(string? hex, Color fallback)
+    {
+        var value = CardStyle.NormalizeColor(hex, "");
+        if (value.Length == 7 && int.TryParse(value[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+            return Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+        return fallback;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -206,10 +251,10 @@ internal sealed class DesktopWindow : Form
     {
         var x2 = x + m.CellWidth + m.GapPx;
         var y2 = y + m.Row1 + m.GapPx;
-        PaintQuadrant(g, new RectangleF(x, y, m.CellWidth, m.Row1), "重要·紧急", snap.DoNow, s);
-        PaintQuadrant(g, new RectangleF(x2, y, m.CellWidth, m.Row1), "重要·不紧急", snap.Schedule, s);
-        PaintQuadrant(g, new RectangleF(x, y2, m.CellWidth, m.Row2), "不重要·紧急", snap.Delegate, s);
-        PaintQuadrant(g, new RectangleF(x2, y2, m.CellWidth, m.Row2), "不重要·不紧急", snap.Eliminate, s);
+        PaintQuadrant(g, new RectangleF(x, y, m.CellWidth, m.Row1), "重要·紧急", snap.DoNow, s, _doNowColor);
+        PaintQuadrant(g, new RectangleF(x2, y, m.CellWidth, m.Row1), "重要·不紧急", snap.Schedule, s, _scheduleColor);
+        PaintQuadrant(g, new RectangleF(x, y2, m.CellWidth, m.Row2), "不重要·紧急", snap.Delegate, s, _delegateColor);
+        PaintQuadrant(g, new RectangleF(x2, y2, m.CellWidth, m.Row2), "不重要·不紧急", snap.Eliminate, s, _eliminateColor);
     }
 
     private static float TodayHeight(DesktopSnapshot snap, float s)
@@ -236,7 +281,7 @@ internal sealed class DesktopWindow : Form
 
     private void PaintTodayCard(Graphics g, RectangleF r, DesktopSnapshot snap, float s)
     {
-        DrawCard(g, r, s, primary: true);
+        DrawCard(g, r, s, _todayColor);
         var today = DateOnly.FromDateTime(DateTime.Now);
         var padX = CardPad * s;
         var x = r.X + padX;
@@ -266,7 +311,7 @@ internal sealed class DesktopWindow : Form
                 var dateW = overdue ? 56 * s : 0;
                 DrawLine(g, task.Name, 16, false, InkMuted, new RectangleF(x + 20 * s, y, w - 20 * s - dateW, 24 * s), s);
                 if (overdue)
-                    DrawLine(g, task.DueDate!.Value.ToString("M-d"), 12, false, PrimaryHover,
+                    DrawLine(g, task.DueDate!.Value.ToString("M-d"), 12, true, Ink,
                         new RectangleF(r.Right - padX - dateW, y, dateW, 24 * s), s, StringAlignment.Far);
                 y += 24 * s;
             }
@@ -278,9 +323,9 @@ internal sealed class DesktopWindow : Form
         }
     }
 
-    private void PaintQuadrant(Graphics g, RectangleF r, string title, IReadOnlyList<DesktopTaskItem> items, float s)
+    private void PaintQuadrant(Graphics g, RectangleF r, string title, IReadOnlyList<DesktopTaskItem> items, float s, Color fill)
     {
-        DrawCard(g, r, s, primary: false);
+        DrawCard(g, r, s, fill);
         var padX = CardPad * s;
         var x = r.X + padX;
         var w = Math.Max(0, r.Width - padX * 2);
@@ -354,14 +399,23 @@ internal sealed class DesktopWindow : Form
         g.DrawPath(pen, path);
     }
 
-    private void DrawCard(Graphics g, RectangleF r, float s, bool primary)
+    private void DrawCard(Graphics g, RectangleF r, float s, Color fillColor)
     {
         _areas.Add((r, CardRadius));
         using var path = RoundedRect(r, CardRadius * s);
-        using var fill = new SolidBrush(primary ? Surface2 : Surface1);
+        using var fill = new SolidBrush(fillColor);
         g.FillPath(fill, path);
-        using var pen = new Pen(primary ? HairlineStrong : Hairline, Math.Max(1f, s));
+        using var pen = new Pen(Lighten(fillColor, 0.22f), Math.Max(1f, s));
         g.DrawPath(pen, path);
+    }
+
+    private static Color Lighten(Color color, float amount)
+    {
+        return Color.FromArgb(
+            color.A,
+            (int)Math.Min(255, color.R + (255 - color.R) * amount),
+            (int)Math.Min(255, color.G + (255 - color.G) * amount),
+            (int)Math.Min(255, color.B + (255 - color.B) * amount));
     }
 
     private static GraphicsPath RoundedRect(RectangleF r, float radius)

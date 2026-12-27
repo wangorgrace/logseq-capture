@@ -102,7 +102,7 @@ public sealed class DesktopWindowManager : IDisposable
                 window.Attach(_host);
                 _windows[monitor.DeviceName] = window;
             }
-            window.ShowContent(content, _controller.Snapshot, _controller.StatusText);
+            window.ShowContent(content, _controller.Snapshot, _controller.StatusText, _controller.CardStyle());
         }
 
         foreach (var stale in _windows.Where(pair => !seen.Contains(pair.Key)).ToArray())

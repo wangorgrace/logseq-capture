@@ -89,6 +89,9 @@ internal static class DesktopLayer
     public static bool Position(IntPtr windowHandle, DesktopMonitor monitor) =>
         PositionWith(windowHandle, monitor, 0);
 
+    public static void SetOpacity(IntPtr windowHandle, byte alpha) =>
+        SetLayeredWindowAttributes(windowHandle, 0, alpha, 0x00000002);
+
     private static bool PositionWith(IntPtr windowHandle, DesktopMonitor monitor, uint extraFlags) =>
         SetWindowPos(windowHandle, InsertAfter(windowHandle), monitor.Bounds.X, monitor.Bounds.Y,
             monitor.Bounds.Width, monitor.Bounds.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW | extraFlags);

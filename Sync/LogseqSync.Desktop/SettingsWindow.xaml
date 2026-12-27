@@ -33,6 +33,51 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <TextBlock Text="卡片颜色与透明度" Style="{StaticResource PageTitleStyle}" Margin="0,18,0,0"/>
+        <TextBlock Text="给今日任务和四个象限各自选颜色，整体透明度作用于所有桌面卡片；修改后立即生效。"
+                   Style="{StaticResource PageSubtitleStyle}" Margin="0,6,0,14" TextWrapping="Wrap"/>
+        <Border Background="{StaticResource Surface1Brush}" BorderBrush="{StaticResource HairlineBrush}"
+                BorderThickness="1" CornerRadius="10" Padding="16,14">
+            <StackPanel>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="整体透明度" Style="{StaticResource CardTitleStyle}" VerticalAlignment="Center"/>
+                    <Slider x:Name="OpacitySlider" Grid.Column="1" Margin="16,0" VerticalAlignment="Center"
+                            Minimum="10" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="1"
+                            IsSnapToTickEnabled="True" ValueChanged="OpacitySlider_ValueChanged"/>
+                    <TextBlock x:Name="OpacityValue" Grid.Column="2" Width="44" TextAlignment="Right"
+                               Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
+                </Grid>
+                <ItemsControl x:Name="ColorItems">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" Style="{StaticResource CardTitleStyle}"
+                                           FontSize="13" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Width="180" Style="{StaticResource ColorButtonStyle}"
+                                        Click="ColorButton_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="16" Height="16" CornerRadius="4" Background="{Binding SwatchBrush}"
+                                                BorderBrush="{StaticResource HairlineStrongBrush}" BorderThickness="1"
+                                                VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Hex}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource InkBrush}" FontSize="12"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
         <TextBlock Text="关闭此窗口后程序继续在托盘运行，桌面视图保持显示。"
                    Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"/>
     </StackPanel>

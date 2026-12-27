@@ -93,6 +93,8 @@ public sealed class DesktopController : IDisposable
     public DesktopContent ContentFor(DesktopMonitor monitor) =>
         DesktopSettingsStore.EffectiveContent(_settingsStore.Load(), monitor.DeviceName, monitor.IsPrimary);
 
+    public CardStyle CardStyle() => _settingsStore.Load().Cards;
+
     public void Dispose()
     {
         if (_disposed)

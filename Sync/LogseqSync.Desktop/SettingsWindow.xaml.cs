@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using LogseqSync.Core;
 
 namespace LogseqSync.Desktop;
@@ -15,9 +16,20 @@ public partial class SettingsWindow : Window
         new(DesktopContent.Both, "两者"),
     ];
 
+    private static readonly (string Label, Func<CardStyle, string> Get, Action<CardStyle, string> Set)[] ColorSlots =
+    [
+        ("今日任务", c => c.TodayColor, (c, v) => c.TodayColor = v),
+        ("重要·紧急", c => c.DoNowColor, (c, v) => c.DoNowColor = v),
+        ("重要·不紧急", c => c.ScheduleColor, (c, v) => c.ScheduleColor = v),
+        ("不重要·紧急", c => c.DelegateColor, (c, v) => c.DelegateColor = v),
+        ("不重要·不紧急", c => c.EliminateColor, (c, v) => c.EliminateColor = v),
+    ];
+
     private readonly DesktopSettingsStore _store;
     private readonly DesktopController _controller;
     private bool _allowClose;
+    private bool _styleReady;
+    private bool _suppressStyleSave;
 
     public SettingsWindow(DesktopSettingsStore store, DesktopController controller)
     {
@@ -25,6 +37,8 @@ public partial class SettingsWindow : Window
         _store = store;
         _controller = controller;
         BuildRows();
+        BuildCardStyle();
+        _styleReady = true;
     }
 
     internal void AllowClose() => _allowClose = true;
@@ -33,6 +47,7 @@ public partial class SettingsWindow : Window
     {
         base.OnActivated(e);
         BuildRows();
+        BuildCardStyle();
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -55,6 +70,83 @@ public partial class SettingsWindow : Window
             MonitorItems.Items.Add(new MonitorRow(monitor, DesktopSettingsStore.EffectiveContent(settings, monitor.DeviceName, monitor.IsPrimary)));
         }
     }
+
+    private void BuildCardStyle()
+    {
+        _suppressStyleSave = true;
+        try
+        {
+            var cards = _store.Load().Cards;
+            var opacity = CardStyle.NormalizeOpacity(cards.OpacityPercent);
+            OpacitySlider.Value = opacity;
+            OpacityValue.Text = $"{opacity}%";
+            var defaults = new CardStyle();
+            var rows = new List<ColorRow>();
+            foreach (var slot in ColorSlots)
+            {
+                var fallback = slot.Get(defaults);
+                var hex = CardStyle.NormalizeColor(slot.Get(cards), fallback);
+                rows.Add(new ColorRow(slot.Label, hex, BrushFromHex(hex), slot.Set));
+            }
+            ColorItems.ItemsSource = rows;
+        }
+        finally
+        {
+            _suppressStyleSave = false;
+        }
+    }
+
+    private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OpacityValue is null)
+            return;
+        var percent = CardStyle.NormalizeOpacity((int)Math.Round(e.NewValue));
+        OpacityValue.Text = $"{percent}%";
+        if (!_styleReady || _suppressStyleSave)
+            return;
+        SaveCards(cards => cards.OpacityPercent = percent);
+    }
+
+    private void ColorButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { DataContext: ColorRow row })
+            return;
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.ColorTranslator.FromHtml(row.Hex),
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+            return;
+        var hex = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+        SaveCards(cards => row.Set(cards, hex));
+        BuildCardStyle();
+    }
+
+    private void SaveCards(Action<CardStyle> mutate)
+    {
+        var settings = _store.Load();
+        mutate(settings.Cards);
+        try
+        {
+            _store.Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 设置文件写失败时不让窗口崩溃
+        }
+        _controller.ReloadSettings();
+    }
+
+    private static SolidColorBrush BrushFromHex(string hex)
+    {
+        var rgb = int.Parse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture);
+        return new SolidColorBrush(System.Windows.Media.Color.FromRgb(
+            (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+    }
+
+    private sealed record ColorRow(string Label, string Hex, SolidColorBrush SwatchBrush, Action<CardStyle, string> Set);
 
     private void Combo_Loaded(object sender, RoutedEventArgs e)
     {
