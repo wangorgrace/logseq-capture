@@ -80,8 +80,9 @@ internal static class DesktopLayer
         SetWindowLong(windowHandle, GWL_STYLE,
             (GetWindowLong(windowHandle, GWL_STYLE) | WS_CHILD | WS_CLIPSIBLINGS) & ~WS_POPUP);
         SetWindowLong(windowHandle, GWL_EXSTYLE,
-            GetWindowLong(windowHandle, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED);
-        SetLayeredWindowAttributes(windowHandle, 0, 255, LWA_ALPHA);
+            GetWindowLong(windowHandle, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+        // 分层窗口整窗 alpha=255（保证被合成）；透明区域靠 SetWindowRgn 把窗体裁成卡片形状
+        SetLayeredWindowAttributes(windowHandle, 0, 255, 0x00000002);
         return PositionWith(windowHandle, monitor, SWP_FRAMECHANGED);
     }
 

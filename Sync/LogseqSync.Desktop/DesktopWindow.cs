@@ -1,15 +1,33 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using System.Windows.Forms.Integration;
 using LogseqSync.Core;
 
 namespace LogseqSync.Desktop;
 
-// 桌面层窗口用 WinForms 窗体承载 WPF 视图：Win11 的 Progman/WorkerW 没有重定向表面，
-// 普通子窗口（包括 WPF Window）不会被合成，带 WS_EX_LAYERED 的 WinForms 子窗体才会显示。
+// 桌面层窗口：WinForms 分层子窗体直接 GDI+ 画卡片，并用窗口区域（SetWindowRgn）裁成卡片形状，
+// 这样壁纸原样透出，只有卡片盖在壁纸上，空白区域也不挡桌面右键/框选。
 internal sealed class DesktopWindow : Form
 {
-    private readonly DesktopView _view;
+    private static readonly Color CardFill = Color.FromArgb(0x0F, 0x10, 0x11);
+    private static readonly Color CardBorder = Color.FromArgb(0x23, 0x25, 0x2A);
+    private static readonly Color Ink = Color.FromArgb(0xF7, 0xF8, 0xF8);
+    private static readonly Color Muted = Color.FromArgb(0xD0, 0xD6, 0xE0);
+    private static readonly Color Subtle = Color.FromArgb(0x8A, 0x8F, 0x98);
+    private static readonly Color Warning = Color.FromArgb(0xE8, 0xA5, 0x5A);
+    private static readonly string[] Weekdays = ["一", "二", "三", "四", "五", "六", "日"];
+
+    private const float IconReserve = 160;
+    private const float RightReserve = 48;
+    private const float Gap = 16;
+
+    private DesktopContent _content;
+    private DesktopSnapshot? _snapshot;
+    private string? _statusText;
+    private bool _hasContent;
+    private readonly List<(RectangleF Rect, float RadiusDip)> _areas = new();
 
     public DesktopMonitor Monitor { get; }
 
@@ -24,18 +42,26 @@ internal sealed class DesktopWindow : Form
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
         Bounds = monitor.Bounds;
-        BackColor = Color.FromArgb(1, 1, 2);
-        _view = new DesktopView(monitor);
-        var host = new ElementHost { Dock = DockStyle.Fill, Child = _view };
-        Controls.Add(host);
+        BackColor = Color.Black;
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
     }
 
     internal bool EnsureHandle() => Handle != IntPtr.Zero;
 
     internal bool Attach(IntPtr host) => DesktopLayer.Attach(Handle, Monitor, host);
 
-    internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText) =>
-        _view.ShowContent(content, snapshot, statusText);
+    internal void ShowContent(DesktopContent content, DesktopSnapshot? snapshot, string? statusText)
+    {
+        if (_hasContent && content == _content && ReferenceEquals(snapshot, _snapshot) && statusText == _statusText)
+            return;
+        _content = content;
+        _snapshot = snapshot;
+        _statusText = statusText;
+        _hasContent = true;
+        if (IsHandleCreated)
+            Invalidate();
+    }
 
     protected override bool ShowWithoutActivation => true;
 
@@ -49,4 +75,308 @@ internal sealed class DesktopWindow : Form
             return cp;
         }
     }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Color.Black);
+        _areas.Clear();
+        if (_hasContent)
+        {
+            g.SmoothingMode = SmoothingMode.None;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            var s = (float)DpiScale;
+            var widthDip = Monitor.Bounds.Width / s;
+            var heightDip = Monitor.Bounds.Height / s;
+            var availLeft = IconReserve;
+            var availWidth = Math.Max(0f, widthDip - RightReserve - IconReserve);
+
+            if (_snapshot is null)
+            {
+                DrawHint(g, "无待显示内容", availLeft, availWidth, heightDip, s);
+            }
+            else
+            {
+                switch (_content)
+                {
+                    case DesktopContent.TodayTasks:
+                    {
+                        var h = TodayHeight(_snapshot, s);
+                        var r = new RectangleF((availLeft + (availWidth - 480) / 2) * s, (heightDip * s - h) / 2, 480 * s, h);
+                        PaintTodayCard(g, r, _snapshot, s);
+                        break;
+                    }
+                    case DesktopContent.EisenhowerMatrix:
+                    {
+                        var m = MatrixMetrics(_snapshot, 420, s);
+                        var x = (availLeft + (availWidth - m.Width / s) / 2) * s;
+                        var y = (heightDip * s - m.Height) / 2;
+                        PaintMatrix(g, x, y, _snapshot, m, s);
+                        break;
+                    }
+                    case DesktopContent.Both:
+                        PaintBoth(g, availLeft, availWidth, heightDip, s, _snapshot);
+                        break;
+                }
+            }
+
+            if (_statusText is not null)
+                DrawStatus(g, _statusText, widthDip, heightDip, s);
+        }
+        ApplyRegion();
+    }
+
+    private void ApplyRegion()
+    {
+        var region = IntPtr.Zero;
+        foreach (var (r, radiusDip) in _areas)
+        {
+            var radius = (int)Math.Round(radiusDip * DpiScale);
+            var part = CreateRoundRectRgn(
+                (int)Math.Floor(r.Left), (int)Math.Floor(r.Top),
+                (int)Math.Ceiling(r.Right) + 1, (int)Math.Ceiling(r.Bottom) + 1,
+                radius * 2, radius * 2);
+            if (part == IntPtr.Zero)
+                continue;
+            if (region == IntPtr.Zero)
+            {
+                region = part;
+                continue;
+            }
+            var merged = CreateRectRgn(0, 0, 0, 0);
+            CombineRgn(merged, region, part, 2); // RGN_OR
+            DeleteObject(region);
+            DeleteObject(part);
+            region = merged;
+        }
+        if (region == IntPtr.Zero)
+            region = CreateRectRgn(0, 0, 0, 0);
+        // 成功时系统接管 region；失败则自己释放
+        if (SetWindowRgn(Handle, region, true) == 0)
+            DeleteObject(region);
+    }
+
+    private void PaintBoth(Graphics g, float availLeft, float availWidth, float heightDip, float s, DesktopSnapshot snap)
+    {
+        var totalDip = Math.Min(1400f, Math.Max(640f, availWidth));
+        var todayWDip = (float)Math.Round(totalDip * 0.34f);
+        var matrixWDip = totalDip - todayWDip - Gap;
+        var cellWDip = (float)Math.Floor((matrixWDip - Gap) / 2);
+        var matrix = MatrixMetrics(snap, cellWDip, s);
+        var todayH = Math.Max(TodayHeight(snap, s), matrix.Height);
+        var x = (availLeft + (availWidth - totalDip) / 2) * s;
+        var y = (heightDip * s - Math.Max(matrix.Height, todayH)) / 2;
+
+        var todayRect = new RectangleF(x, y, todayWDip * s, todayH);
+        PaintTodayCard(g, todayRect, snap, s);
+        PaintMatrix(g, x + (todayWDip + Gap) * s, y + (todayH - matrix.Height) / 2, snap, matrix, s);
+    }
+
+    private sealed class MatrixBox
+    {
+        public float CellWidth;
+        public float GapPx;
+        public float Row1;
+        public float Row2;
+        public float Width => CellWidth * 2 + GapPx;
+        public float Height => Row1 + GapPx + Row2;
+    }
+
+    private MatrixBox MatrixMetrics(DesktopSnapshot snap, float cellWidthDip, float s)
+    {
+        var gapPx = Gap * s;
+        var cellW = cellWidthDip * s;
+        var row1 = Math.Max(QuadrantHeight(snap.DoNow, s), QuadrantHeight(snap.Schedule, s));
+        var row2 = Math.Max(QuadrantHeight(snap.Delegate, s), QuadrantHeight(snap.Eliminate, s));
+        return new MatrixBox { CellWidth = cellW, GapPx = gapPx, Row1 = row1, Row2 = row2 };
+    }
+
+    private void PaintMatrix(Graphics g, float x, float y, DesktopSnapshot snap, MatrixBox m, float s)
+    {
+        var x2 = x + m.CellWidth + m.GapPx;
+        var y2 = y + m.Row1 + m.GapPx;
+        PaintQuadrant(g, new RectangleF(x, y, m.CellWidth, m.Row1), "重要·紧急", snap.DoNow, s);
+        PaintQuadrant(g, new RectangleF(x2, y, m.CellWidth, m.Row1), "重要·不紧急", snap.Schedule, s);
+        PaintQuadrant(g, new RectangleF(x, y2, m.CellWidth, m.Row2), "不重要·紧急", snap.Delegate, s);
+        PaintQuadrant(g, new RectangleF(x2, y2, m.CellWidth, m.Row2), "不重要·不紧急", snap.Eliminate, s);
+    }
+
+    private static float TodayHeight(DesktopSnapshot snap, float s)
+    {
+        var limited = DesktopSnapshotBuilder.Limit(snap.TodayTasks, 8);
+        var h = 16 + 18 + 4 + 30 + 12;
+        h += limited.Items.Count == 0 ? 24 : limited.Items.Count * 24;
+        if (limited.HiddenCount > 0)
+            h += 20;
+        h += 18;
+        return h * s;
+    }
+
+    private static float QuadrantHeight(IReadOnlyList<DesktopTaskItem> items, float s)
+    {
+        var limited = DesktopSnapshotBuilder.Limit(items, 4);
+        var h = 16 + 22 + 10;
+        h += limited.Items.Count == 0 ? 22 : limited.Items.Count * 22;
+        if (limited.HiddenCount > 0)
+            h += 20;
+        h += 18;
+        return Math.Max(h * s, 110 * s);
+    }
+
+    private void PaintTodayCard(Graphics g, RectangleF r, DesktopSnapshot snap, float s)
+    {
+        DrawCard(g, r, s);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var padX = 20 * s;
+        var x = r.X + padX;
+        var w = Math.Max(0, r.Width - padX * 2);
+        var y = r.Top + 16 * s;
+        DrawLine(g, DateHeader(today), 13, false, Subtle, new RectangleF(x, y, w, 18 * s), s);
+        y += 26 * s;
+        DrawLine(g, "今日任务", 22, true, Ink, new RectangleF(x, y, w, 30 * s), s);
+        y += 42 * s;
+
+        var limited = DesktopSnapshotBuilder.Limit(snap.TodayTasks, 8);
+        if (limited.Items.Count == 0)
+        {
+            DrawLine(g, "无", 17, false, Subtle, new RectangleF(x, y, w, 24 * s), s);
+            y += 24 * s;
+        }
+        else
+        {
+            using var boxPen = new Pen(Muted, Math.Max(1f, 1.4f * s));
+            foreach (var task in limited.Items)
+            {
+                var box = new RectangleF(x, y + 6 * s, 12 * s, 12 * s);
+                g.DrawRectangle(boxPen, box.X, box.Y, box.Width, box.Height);
+                var overdue = task.DueDate is { } due && due < today;
+                var dateW = overdue ? 56 * s : 0;
+                DrawLine(g, task.Name, 17, false, Muted, new RectangleF(x + 20 * s, y, w - 20 * s - dateW, 24 * s), s);
+                if (overdue)
+                    DrawLine(g, task.DueDate!.Value.ToString("M-d"), 13, false, Warning,
+                        new RectangleF(r.Right - padX - dateW, y, dateW, 24 * s), s, StringAlignment.Far);
+                y += 24 * s;
+            }
+        }
+        if (limited.HiddenCount > 0)
+            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 13, false, Subtle, new RectangleF(x, y, w, 20 * s), s);
+    }
+
+    private void PaintQuadrant(Graphics g, RectangleF r, string title, IReadOnlyList<DesktopTaskItem> items, float s)
+    {
+        DrawCard(g, r, s);
+        var padX = 20 * s;
+        var x = r.X + padX;
+        var w = Math.Max(0, r.Width - padX * 2);
+        var y = r.Top + 16 * s;
+        DrawLine(g, title, 16, true, Ink, new RectangleF(x, y, w, 22 * s), s);
+        y += 32 * s;
+
+        var limited = DesktopSnapshotBuilder.Limit(items, 4);
+        if (limited.Items.Count == 0)
+        {
+            DrawLine(g, "无", 16, false, Subtle, new RectangleF(x, y, w, 22 * s), s);
+            y += 22 * s;
+        }
+        else
+        {
+            foreach (var item in limited.Items)
+            {
+                DrawLine(g, item.Name, 16, false, Muted, new RectangleF(x, y, w, 22 * s), s);
+                y += 22 * s;
+            }
+        }
+        if (limited.HiddenCount > 0)
+            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 13, false, Subtle, new RectangleF(x, y, w, 20 * s), s);
+    }
+
+    private void DrawHint(Graphics g, string text, float availLeft, float availWidth, float heightDip, float s)
+    {
+        var size = MeasureLine(g, text, 17, false, s);
+        var w = size.Width + 36 * s;
+        var h = 44 * s;
+        var r = new RectangleF((availLeft + (availWidth - w / s) / 2) * s, (heightDip * s - h) / 2, w, h);
+        DrawCard(g, r, s);
+        DrawLine(g, text, 17, false, Subtle, r, s, StringAlignment.Center);
+    }
+
+    private void DrawStatus(Graphics g, string text, float widthDip, float heightDip, float s)
+    {
+        var size = MeasureLine(g, text, 13, false, s);
+        var w = size.Width + 28 * s;
+        var h = 30 * s;
+        var r = new RectangleF((widthDip - 24 - w / s) * s, (heightDip - 72 - h / s) * s, w, h);
+        DrawCard(g, r, s, 8);
+        DrawLine(g, text, 13, false, Warning, r, s, StringAlignment.Center);
+    }
+
+    private void DrawCard(Graphics g, RectangleF r, float s, float radiusDip = 10)
+    {
+        _areas.Add((r, radiusDip));
+        using var path = RoundedRect(r, radiusDip * s);
+        using var fill = new SolidBrush(CardFill);
+        g.FillPath(fill, path);
+        using var pen = new Pen(CardBorder, Math.Max(1f, s));
+        g.DrawPath(pen, path);
+    }
+
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = radius * 2;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    private static Font CreateFont(float dipSize, bool bold, float scale) =>
+        new("Microsoft YaHei UI", dipSize * scale, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+
+    private static void DrawLine(Graphics g, string text, float dipSize, bool bold, Color color, RectangleF rect,
+        float scale, StringAlignment align = StringAlignment.Near)
+    {
+        using var font = CreateFont(dipSize, bold, scale);
+        using var brush = new SolidBrush(color);
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap,
+            Alignment = align,
+            LineAlignment = StringAlignment.Center,
+        };
+        g.DrawString(text, font, brush, rect, format);
+    }
+
+    private static SizeF MeasureLine(Graphics g, string text, float dipSize, bool bold, float scale)
+    {
+        using var font = CreateFont(dipSize, bold, scale);
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+        {
+            FormatFlags = StringFormatFlags.NoWrap,
+            Trimming = StringTrimming.None,
+        };
+        return g.MeasureString(text, font, 100000, format);
+    }
+
+    private static string DateHeader(DateOnly date) =>
+        $"{date.Month}月{date.Day}日 周{Weekdays[((int)date.DayOfWeek + 6) % 7]}";
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    private static extern int CombineRgn(IntPtr dest, IntPtr src1, IntPtr src2, int mode);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr windowHandle, IntPtr region, bool redraw);
 }
