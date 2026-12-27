@@ -9,19 +9,27 @@ namespace LogseqSync.Desktop;
 
 // 桌面层窗口：WinForms 分层子窗体直接 GDI+ 画卡片，并用窗口区域（SetWindowRgn）裁成卡片形状，
 // 这样壁纸原样透出，只有卡片盖在壁纸上，空白区域也不挡桌面右键/框选。
+// 颜色/字号/间距按 awesome-design-md 的 Linear DESIGN.md 令牌取值。
 internal sealed class DesktopWindow : Form
 {
-    private static readonly Color CardFill = Color.FromArgb(0x0F, 0x10, 0x11);
-    private static readonly Color CardBorder = Color.FromArgb(0x23, 0x25, 0x2A);
+    // Linear DESIGN.md tokens
+    private static readonly Color Surface1 = Color.FromArgb(0x0F, 0x10, 0x11);
+    private static readonly Color Surface2 = Color.FromArgb(0x14, 0x15, 0x16);
+    private static readonly Color Surface3 = Color.FromArgb(0x18, 0x19, 0x1A);
+    private static readonly Color Hairline = Color.FromArgb(0x23, 0x25, 0x2A);
+    private static readonly Color HairlineStrong = Color.FromArgb(0x34, 0x34, 0x3A);
     private static readonly Color Ink = Color.FromArgb(0xF7, 0xF8, 0xF8);
-    private static readonly Color Muted = Color.FromArgb(0xD0, 0xD6, 0xE0);
-    private static readonly Color Subtle = Color.FromArgb(0x8A, 0x8F, 0x98);
-    private static readonly Color Warning = Color.FromArgb(0xE8, 0xA5, 0x5A);
+    private static readonly Color InkMuted = Color.FromArgb(0xD0, 0xD6, 0xE0);
+    private static readonly Color InkSubtle = Color.FromArgb(0x8A, 0x8F, 0x98);
+    private static readonly Color InkTertiary = Color.FromArgb(0x62, 0x66, 0x6D);
+    private static readonly Color PrimaryHover = Color.FromArgb(0x82, 0x8F, 0xFF);
     private static readonly string[] Weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 
     private const float IconReserve = 160;
     private const float RightReserve = 48;
     private const float Gap = 16;
+    private const float CardPad = 24;
+    private const float CardRadius = 12;
 
     private DesktopContent _content;
     private DesktopSnapshot? _snapshot;
@@ -185,11 +193,13 @@ internal sealed class DesktopWindow : Form
 
     private MatrixBox MatrixMetrics(DesktopSnapshot snap, float cellWidthDip, float s)
     {
-        var gapPx = Gap * s;
-        var cellW = cellWidthDip * s;
-        var row1 = Math.Max(QuadrantHeight(snap.DoNow, s), QuadrantHeight(snap.Schedule, s));
-        var row2 = Math.Max(QuadrantHeight(snap.Delegate, s), QuadrantHeight(snap.Eliminate, s));
-        return new MatrixBox { CellWidth = cellW, GapPx = gapPx, Row1 = row1, Row2 = row2 };
+        return new MatrixBox
+        {
+            CellWidth = cellWidthDip * s,
+            GapPx = Gap * s,
+            Row1 = Math.Max(QuadrantHeight(snap.DoNow, s), QuadrantHeight(snap.Schedule, s)),
+            Row2 = Math.Max(QuadrantHeight(snap.Delegate, s), QuadrantHeight(snap.Eliminate, s)),
+        };
     }
 
     private void PaintMatrix(Graphics g, float x, float y, DesktopSnapshot snap, MatrixBox m, float s)
@@ -205,119 +215,152 @@ internal sealed class DesktopWindow : Form
     private static float TodayHeight(DesktopSnapshot snap, float s)
     {
         var limited = DesktopSnapshotBuilder.Limit(snap.TodayTasks, 8);
-        var h = 16 + 18 + 4 + 30 + 12;
+        var h = CardPad + 18 + 4 + 28 + 16;
         h += limited.Items.Count == 0 ? 24 : limited.Items.Count * 24;
         if (limited.HiddenCount > 0)
-            h += 20;
-        h += 18;
+            h += 8 + 16;
+        h += CardPad;
         return h * s;
     }
 
     private static float QuadrantHeight(IReadOnlyList<DesktopTaskItem> items, float s)
     {
         var limited = DesktopSnapshotBuilder.Limit(items, 4);
-        var h = 16 + 22 + 10;
-        h += limited.Items.Count == 0 ? 22 : limited.Items.Count * 22;
+        var h = CardPad + 20 + 12;
+        h += limited.Items.Count == 0 ? 20 : limited.Items.Count * 24;
         if (limited.HiddenCount > 0)
-            h += 20;
-        h += 18;
-        return Math.Max(h * s, 110 * s);
+            h += 8 + 16;
+        h += CardPad;
+        return Math.Max(h * s, 132 * s);
     }
 
     private void PaintTodayCard(Graphics g, RectangleF r, DesktopSnapshot snap, float s)
     {
-        DrawCard(g, r, s);
+        DrawCard(g, r, s, primary: true);
         var today = DateOnly.FromDateTime(DateTime.Now);
-        var padX = 20 * s;
+        var padX = CardPad * s;
         var x = r.X + padX;
         var w = Math.Max(0, r.Width - padX * 2);
-        var y = r.Top + 16 * s;
-        DrawLine(g, DateHeader(today), 13, false, Subtle, new RectangleF(x, y, w, 18 * s), s);
-        y += 26 * s;
-        DrawLine(g, "今日任务", 22, true, Ink, new RectangleF(x, y, w, 30 * s), s);
-        y += 42 * s;
+        var y = r.Top + padX;
+
+        DrawLine(g, DateHeader(today), 13, false, InkSubtle, new RectangleF(x, y, w, 18 * s), s);
+        y += (18 + 4) * s;
+        DrawLine(g, "今日任务", 22, true, Ink, new RectangleF(x, y, w - 80 * s, 28 * s), s);
+        if (snap.TodayTasks.Count > 0)
+            DrawCountPill(g, snap.TodayTasks.Count, r.Right - padX, y + 2 * s, 24 * s, s);
+        y += (28 + 16) * s;
 
         var limited = DesktopSnapshotBuilder.Limit(snap.TodayTasks, 8);
         if (limited.Items.Count == 0)
         {
-            DrawLine(g, "无", 17, false, Subtle, new RectangleF(x, y, w, 24 * s), s);
-            y += 24 * s;
+            DrawLine(g, "无", 14, false, InkSubtle, new RectangleF(x, y, w, 24 * s), s);
         }
         else
         {
-            using var boxPen = new Pen(Muted, Math.Max(1f, 1.4f * s));
+            using var boxPen = new Pen(InkSubtle, Math.Max(1f, 1.2f * s));
             foreach (var task in limited.Items)
             {
                 var box = new RectangleF(x, y + 6 * s, 12 * s, 12 * s);
                 g.DrawRectangle(boxPen, box.X, box.Y, box.Width, box.Height);
                 var overdue = task.DueDate is { } due && due < today;
                 var dateW = overdue ? 56 * s : 0;
-                DrawLine(g, task.Name, 17, false, Muted, new RectangleF(x + 20 * s, y, w - 20 * s - dateW, 24 * s), s);
+                DrawLine(g, task.Name, 16, false, InkMuted, new RectangleF(x + 20 * s, y, w - 20 * s - dateW, 24 * s), s);
                 if (overdue)
-                    DrawLine(g, task.DueDate!.Value.ToString("M-d"), 13, false, Warning,
+                    DrawLine(g, task.DueDate!.Value.ToString("M-d"), 12, false, PrimaryHover,
                         new RectangleF(r.Right - padX - dateW, y, dateW, 24 * s), s, StringAlignment.Far);
                 y += 24 * s;
             }
         }
         if (limited.HiddenCount > 0)
-            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 13, false, Subtle, new RectangleF(x, y, w, 20 * s), s);
+        {
+            y += 8 * s;
+            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 12, false, InkTertiary, new RectangleF(x, y, w, 16 * s), s);
+        }
     }
 
     private void PaintQuadrant(Graphics g, RectangleF r, string title, IReadOnlyList<DesktopTaskItem> items, float s)
     {
-        DrawCard(g, r, s);
-        var padX = 20 * s;
+        DrawCard(g, r, s, primary: false);
+        var padX = CardPad * s;
         var x = r.X + padX;
         var w = Math.Max(0, r.Width - padX * 2);
-        var y = r.Top + 16 * s;
-        DrawLine(g, title, 16, true, Ink, new RectangleF(x, y, w, 22 * s), s);
-        y += 32 * s;
+        var y = r.Top + padX;
+
+        DrawLine(g, title, 13, true, InkSubtle, new RectangleF(x, y, w - 64 * s, 20 * s), s);
+        if (items.Count > 0)
+            DrawCountPill(g, items.Count, r.Right - padX, y, 20 * s, s);
+        y += (20 + 12) * s;
 
         var limited = DesktopSnapshotBuilder.Limit(items, 4);
         if (limited.Items.Count == 0)
         {
-            DrawLine(g, "无", 16, false, Subtle, new RectangleF(x, y, w, 22 * s), s);
-            y += 22 * s;
+            DrawLine(g, "无", 14, false, InkSubtle, new RectangleF(x, y, w, 24 * s), s);
+            y += 20 * s;
         }
         else
         {
             foreach (var item in limited.Items)
             {
-                DrawLine(g, item.Name, 16, false, Muted, new RectangleF(x, y, w, 22 * s), s);
-                y += 22 * s;
+                DrawLine(g, item.Name, 16, false, InkMuted, new RectangleF(x, y, w, 24 * s), s);
+                y += 24 * s;
             }
         }
         if (limited.HiddenCount > 0)
-            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 13, false, Subtle, new RectangleF(x, y, w, 20 * s), s);
+        {
+            y += 8 * s;
+            DrawLine(g, $"+{limited.HiddenCount} 项未显示", 12, false, InkTertiary, new RectangleF(x, y, w, 16 * s), s);
+        }
     }
 
     private void DrawHint(Graphics g, string text, float availLeft, float availWidth, float heightDip, float s)
     {
-        var size = MeasureLine(g, text, 17, false, s);
-        var w = size.Width + 36 * s;
-        var h = 44 * s;
+        var size = MeasureLine(g, text, 14, false, s);
+        var w = size.Width + 40 * s;
+        var h = 40 * s;
         var r = new RectangleF((availLeft + (availWidth - w / s) / 2) * s, (heightDip * s - h) / 2, w, h);
-        DrawCard(g, r, s);
-        DrawLine(g, text, 17, false, Subtle, r, s, StringAlignment.Center);
+        DrawPill(g, r, s);
+        DrawLine(g, text, 14, false, InkSubtle, r, s, StringAlignment.Center);
     }
 
     private void DrawStatus(Graphics g, string text, float widthDip, float heightDip, float s)
     {
         var size = MeasureLine(g, text, 13, false, s);
-        var w = size.Width + 28 * s;
-        var h = 30 * s;
+        var w = size.Width + 24 * s;
+        var h = 32 * s;
         var r = new RectangleF((widthDip - 24 - w / s) * s, (heightDip - 72 - h / s) * s, w, h);
-        DrawCard(g, r, s, 8);
-        DrawLine(g, text, 13, false, Warning, r, s, StringAlignment.Center);
+        DrawPill(g, r, s);
+        DrawLine(g, text, 13, false, InkMuted, r, s, StringAlignment.Center);
     }
 
-    private void DrawCard(Graphics g, RectangleF r, float s, float radiusDip = 10)
+    private void DrawCountPill(Graphics g, int count, float right, float top, float height, float s)
     {
-        _areas.Add((r, radiusDip));
-        using var path = RoundedRect(r, radiusDip * s);
-        using var fill = new SolidBrush(CardFill);
+        var text = $"{count} 项";
+        var size = MeasureLine(g, text, 12, false, s);
+        var width = Math.Max(size.Width + 16 * s, 28 * s);
+        var pill = new RectangleF(right - width, top + (height - 20 * s) / 2, width, 20 * s);
+        using var path = RoundedRect(pill, 10 * s);
+        using var fill = new SolidBrush(Surface3);
         g.FillPath(fill, path);
-        using var pen = new Pen(CardBorder, Math.Max(1f, s));
+        DrawLine(g, text, 12, false, InkSubtle, pill, s, StringAlignment.Center);
+    }
+
+    private void DrawPill(Graphics g, RectangleF r, float s)
+    {
+        _areas.Add((r, r.Height / s / 2));
+        using var path = RoundedRect(r, r.Height / 2);
+        using var fill = new SolidBrush(Surface2);
+        g.FillPath(fill, path);
+        using var pen = new Pen(HairlineStrong, Math.Max(1f, s));
+        g.DrawPath(pen, path);
+    }
+
+    private void DrawCard(Graphics g, RectangleF r, float s, bool primary)
+    {
+        _areas.Add((r, CardRadius));
+        using var path = RoundedRect(r, CardRadius * s);
+        using var fill = new SolidBrush(primary ? Surface2 : Surface1);
+        g.FillPath(fill, path);
+        using var pen = new Pen(primary ? HairlineStrong : Hairline, Math.Max(1f, s));
         g.DrawPath(pen, path);
     }
 
