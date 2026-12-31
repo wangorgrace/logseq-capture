@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>LogseqSync.Desktop</AssemblyName>
+    <RootNamespace>LogseqSync.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WFO0003: WinForms 分析器建议用 SetHighDpiMode，但本项目主程序是 WPF（WinForms 仅用于托盘 NotifyIcon），
+         WPF 的 PerMonitorV2 只能通过程序清单声明 -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LogseqSync.Core\LogseqSync.Core.csproj" />
+  </ItemGroup>
+</Project>

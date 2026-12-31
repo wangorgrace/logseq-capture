@@ -11,7 +11,11 @@ public sealed record LogseqBlock(
 
 public sealed record TududiProject(string Uid, int Id, string Name);
 
-public sealed record TududiTask(string Uid, int Id, string Name, string Note, string Status, int? ProjectId);
+public sealed record TududiTask(
+    string Uid, int Id, string Name, string Note, string Status, int? ProjectId,
+    DateOnly? DueDate = null,
+    string Priority = "low",
+    IReadOnlyList<string>? Tags = null);
 
 public sealed record NewTask(string Name, string Note, int? ProjectId, string? DueDate, string? Priority, int? ParentTaskId = null);
 
